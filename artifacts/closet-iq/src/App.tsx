@@ -96,6 +96,9 @@ function SignUpPage() {
 }
 
 function HomeRedirect() {
+  if (DEV_MODE) {
+    return <Redirect to="/today" />;
+  }
   return (
     <>
       <Show when="signed-in">
@@ -108,7 +111,16 @@ function HomeRedirect() {
   );
 }
 
+const DEV_MODE = import.meta.env.DEV;
+
 function ProtectedRoute({ component: Component }: { component: React.ComponentType }) {
+  if (DEV_MODE) {
+    return (
+      <MainLayout>
+        <Component />
+      </MainLayout>
+    );
+  }
   return (
     <>
       <Show when="signed-in">

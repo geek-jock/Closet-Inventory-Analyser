@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { Link, useLocation } from "wouter";
-import { Sparkles, Shirt, Image as ImageIcon, Bookmark } from "lucide-react";
+import { Sparkles, Shirt, Image as ImageIcon, Bookmark, ChevronLeft, ChevronRight } from "lucide-react";
 import { useUser } from "@clerk/react";
 import { UserProfileSheet } from "@/components/user-profile-sheet";
 
@@ -8,10 +8,13 @@ interface MainLayoutProps {
   children: React.ReactNode;
 }
 
+const DEV_MODE = import.meta.env.DEV;
+
 export default function MainLayout({ children }: MainLayoutProps) {
   const [location] = useLocation();
   const { user } = useUser();
   const [profileOpen, setProfileOpen] = useState(false);
+  const [collapsed, setCollapsed] = useState(false);
 
   const navItems = [
     { href: "/today", label: "Today", icon: Sparkles },
@@ -28,7 +31,7 @@ export default function MainLayout({ children }: MainLayoutProps) {
           <img src={user.imageUrl} alt="Profile" className="w-full h-full object-cover" />
         ) : (
           <div className="w-full h-full flex items-center justify-center font-serif text-muted-foreground">
-            {user?.firstName?.charAt(0) ?? "U"}
+            {DEV_MODE ? "D" : (user?.firstName?.charAt(0) ?? "U")}
           </div>
         )}
       </div>
@@ -38,12 +41,22 @@ export default function MainLayout({ children }: MainLayoutProps) {
   return (
     <div className="flex min-h-[100dvh] w-full bg-background flex-col md:flex-row">
       {/* Desktop Sidebar */}
-      <aside className="hidden md:flex w-64 flex-col border-r border-border bg-card">
-        <div className="p-6 flex items-center gap-3">
-          <img src="/logo.svg" alt="ClosetIQ Logo" className="h-8" />
+      <aside
+        className={`hidden md:flex flex-col border-r border-border bg-card transition-all duration-200 ${collapsed ? "w-[68px]" : "w-64"}`}
+      >
+        {/* Logo + collapse toggle */}
+        <div className={`flex items-center border-b border-border h-[68px] ${collapsed ? "justify-center px-0" : "px-6 justify-between"}`}>
+          {!collapsed && <img src="/logo.svg" alt="ClosetIQ Logo" className="h-8" />}
+          <button
+            onClick={() => setCollapsed((c) => !c)}
+            className="w-8 h-8 flex items-center justify-center text-muted-foreground hover:text-foreground hover:bg-secondary transition-colors rounded-none"
+            title={collapsed ? "Expand sidebar" : "Collapse sidebar"}
+          >
+            {collapsed ? <ChevronRight className="w-4 h-4" /> : <ChevronLeft className="w-4 h-4" />}
+          </button>
         </div>
 
-        <nav className="flex-1 px-4 space-y-2 mt-4">
+        <nav className={`flex-1 py-4 space-y-1 ${collapsed ? "px-2" : "px-4"}`}>
           {navItems.map((item) => {
             const Icon = item.icon;
             const isActive = location === item.href;
@@ -51,30 +64,34 @@ export default function MainLayout({ children }: MainLayoutProps) {
               <Link
                 key={item.href}
                 href={item.href}
-                className={`flex items-center gap-3 px-4 py-3 transition-colors ${isActive ? "bg-secondary text-foreground font-medium" : "text-muted-foreground hover:bg-secondary/50 hover:text-foreground"}`}
+                title={collapsed ? item.label : undefined}
+                className={`flex items-center gap-3 py-3 transition-colors ${collapsed ? "justify-center px-0" : "px-4"} ${isActive ? "bg-secondary text-foreground font-medium" : "text-muted-foreground hover:bg-secondary/50 hover:text-foreground"}`}
               >
-                <Icon className="w-5 h-5" />
-                <span>{item.label}</span>
+                <Icon className="w-5 h-5 shrink-0" />
+                {!collapsed && <span>{item.label}</span>}
               </Link>
             );
           })}
         </nav>
 
         {/* User row */}
-        <div className="p-4 border-t border-border">
+        <div className={`border-t border-border ${collapsed ? "p-2" : "p-4"}`}>
           <button
             onClick={() => setProfileOpen(true)}
-            className="w-full flex items-center gap-3 px-4 py-3 text-sm rounded-none hover:bg-secondary/50 transition-colors group"
+            title={collapsed ? (DEV_MODE ? "Dev mode" : (user?.firstName ?? "Profile")) : undefined}
+            className={`w-full flex items-center py-3 text-sm hover:bg-secondary/50 transition-colors ${collapsed ? "justify-center px-0" : "gap-3 px-4"}`}
           >
             <Avatar size="sm" />
-            <div className="flex-1 truncate text-left">
-              <p className="font-medium text-foreground truncate">
-                {user?.firstName || "User"}
-              </p>
-              <p className="text-[10px] text-muted-foreground truncate">
-                Preferences & account
-              </p>
-            </div>
+            {!collapsed && (
+              <div className="flex-1 truncate text-left">
+                <p className="font-medium text-foreground truncate">
+                  {DEV_MODE ? "Dev mode" : (user?.firstName || "User")}
+                </p>
+                <p className="text-[10px] text-muted-foreground truncate">
+                  Preferences & account
+                </p>
+              </div>
+            )}
           </button>
         </div>
       </aside>
