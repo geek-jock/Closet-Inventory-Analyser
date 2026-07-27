@@ -12,9 +12,11 @@
   "dependencies": {
     "openai": "^6.27.0",
     "p-limit": "^7.3.0",
-    "p-retry": "^7.1.1"
+    "p-retry": "^7.1.1",
+    "sharp": "^0.35.3"
   },
   "devDependencies": {
-    "@types/node": "catalog:"
+    "@types/node": "catalog:",
+    "@types/sharp": "^0.32.0"
   }
 }

@@ -2,6 +2,7 @@ import fs from "node:fs";
 import { Readable } from "node:stream";
 import OpenAI, { toFile } from "openai";
 import { Buffer } from "node:buffer";
+import sharp from "sharp";
 
 if (!process.env.AI_INTEGRATIONS_OPENAI_BASE_URL) {
   throw new Error(
@@ -63,8 +64,94 @@ export async function editImages(
 }
 
 /**
+ * Normalize garment colors on an RGBA PNG buffer.
+ *
+ * Applies three passes while preserving the alpha channel:
+ *  (a) Per-channel level stretch — maps each channel's 5th–95th percentile
+ *      to 0–255, correcting uneven luminance caused by harsh shadows / highlights.
+ *  (b) Mild gamma correction (γ = 1.15) to recover mid-tone detail flattened
+ *      by overexposed highlights.
+ *  (c) Modest saturation boost (+15 %) to counteract the colour-temperature
+ *      desaturation introduced by warm (tungsten) or cool (fluorescent) lighting.
+ */
+export async function normalizeGarmentColors(pngBuffer: Buffer): Promise<Buffer> {
+  const image = sharp(pngBuffer, { failOn: "none" });
+  const { width = 0, height = 0 } = await image.metadata();
+
+  // Extract raw RGBA pixels
+  const { data: raw, info } = await image
+    .ensureAlpha()
+    .raw()
+    .toBuffer({ resolveWithObject: true });
+
+  const pixels = raw;
+  const totalPixels = info.width * info.height;
+  const channels = 4; // RGBA
+
+  // Separate opaque-pixel channel values for percentile calculation
+  const rVals: number[] = [];
+  const gVals: number[] = [];
+  const bVals: number[] = [];
+
+  for (let i = 0; i < totalPixels; i++) {
+    const offset = i * channels;
+    const alpha = pixels[offset + 3];
+    if (alpha > 16) {
+      // Only consider mostly-opaque pixels
+      rVals.push(pixels[offset]);
+      gVals.push(pixels[offset + 1]);
+      bVals.push(pixels[offset + 2]);
+    }
+  }
+
+  // Fall back gracefully if the garment is mostly transparent
+  if (rVals.length === 0) return pngBuffer;
+
+  rVals.sort((a, b) => a - b);
+  gVals.sort((a, b) => a - b);
+  bVals.sort((a, b) => a - b);
+
+  const pct = (arr: number[], p: number) => arr[Math.floor((arr.length - 1) * p)];
+
+  const rLow = pct(rVals, 0.05), rHigh = pct(rVals, 0.95);
+  const gLow = pct(gVals, 0.05), gHigh = pct(gVals, 0.95);
+  const bLow = pct(bVals, 0.05), bHigh = pct(bVals, 0.95);
+
+  // Gamma correction lookup table (γ = 1.15)
+  const GAMMA = 1.15;
+  const gammaLUT = new Uint8Array(256);
+  for (let v = 0; v < 256; v++) {
+    gammaLUT[v] = Math.round(Math.pow(v / 255, 1 / GAMMA) * 255);
+  }
+
+  // Apply level stretch + gamma in-place
+  const stretch = (v: number, lo: number, hi: number): number => {
+    if (hi <= lo) return v;
+    const s = Math.round(((v - lo) / (hi - lo)) * 255);
+    return Math.max(0, Math.min(255, s));
+  };
+
+  for (let i = 0; i < totalPixels; i++) {
+    const offset = i * channels;
+    const a = pixels[offset + 3];
+    if (a === 0) continue; // skip fully transparent
+    pixels[offset]     = gammaLUT[stretch(pixels[offset],     rLow, rHigh)];
+    pixels[offset + 1] = gammaLUT[stretch(pixels[offset + 1], gLow, gHigh)];
+    pixels[offset + 2] = gammaLUT[stretch(pixels[offset + 2], bLow, bHigh)];
+  }
+
+  // Re-encode and apply saturation boost via sharp modulate
+  return sharp(pixels, {
+    raw: { width: info.width, height: info.height, channels },
+  })
+    .modulate({ saturation: 1.15 })
+    .png()
+    .toBuffer();
+}
+
+/**
  * Remove the background from a clothing image using OpenAI gpt-image-1.
- * Returns a PNG buffer with transparent background.
+ * Returns a color-corrected PNG buffer with transparent background.
  */
 export async function removeImageBackground(
   imageBuffer: Buffer,
@@ -81,12 +168,18 @@ export async function removeImageBackground(
     model: "gpt-image-1",
     image: imageFile as Parameters<typeof openai.images.edit>[0]["image"],
     prompt:
-      "Remove the background from this clothing image. " +
+      "Remove the background from this clothing item image. " +
       "Keep only the garment perfectly isolated on a transparent background. " +
-      "Do not alter the clothing item itself.",
+      "Preserve the garment's true colors, texture, pattern, and shape faithfully — " +
+      "correct any lighting-induced colour cast or luminance imbalance so the isolated " +
+      "garment reflects its real-world appearance, but do not change the style, " +
+      "silhouette, or design of the clothing item.",
   });
 
   const base64 = response.data?.[0]?.b64_json ?? "";
   if (!base64) throw new Error("No image data returned from background removal");
-  return Buffer.from(base64, "base64");
+  const isolatedBuffer = Buffer.from(base64, "base64");
+
+  // Post-process: even out lighting and neutralize colour casts
+  return normalizeGarmentColors(isolatedBuffer);
 }
