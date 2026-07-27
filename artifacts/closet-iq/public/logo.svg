@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 120" fill="none">
+  <rect width="400" height="120" fill="transparent"/>
+  <!-- Elegant minimalist hanger/C mark -->
+  <path d="M75 45 C75 35 65 30 55 30 C45 30 35 35 35 45 C35 55 45 60 55 60 L75 60 C85 60 95 65 95 75 C95 85 85 90 75 90" stroke="#1a1918" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/>
+  <!-- I Q text part -->
+  <text x="120" y="80" font-family="Georgia, serif" font-size="52" font-weight="400" fill="#1a1918" letter-spacing="1">ClosetIQ</text>
+  <circle cx="55" cy="53" r="4" fill="#1a1918" />
+</svg>

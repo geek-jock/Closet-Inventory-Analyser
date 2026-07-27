@@ -1,0 +1,27 @@
+kind = "web"
+previewPath = "/"
+title = "ClosetIQ"
+version = "1.0.0"
+id = "artifacts/closet-iq"
+router = "path"
+
+[[services]]
+name = "web"
+paths = [ "/" ]
+localPort = 24001
+
+[services.development]
+run = "pnpm --filter @workspace/closet-iq run dev"
+
+[services.production]
+build = [ "pnpm", "--filter", "@workspace/closet-iq", "run", "build" ]
+serve = "static"
+publicDir = "artifacts/closet-iq/dist/public"
+
+[[services.production.rewrites]]
+from = "/*"
+to = "/index.html"
+
+[services.env]
+PORT = "24001"
+BASE_PATH = "/"

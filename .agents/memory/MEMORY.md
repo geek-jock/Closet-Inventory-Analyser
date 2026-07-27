@@ -1,0 +1,2 @@
+- [Drizzle-zod insert schema](drizzle-zod-insert-schema.md) — generatedAlwaysAsIdentity columns are auto-excluded; omitting them again throws in zod v4
+- [Orval zod v4 format:uri](orval-zod-v4-format-uri.md) — format:uri generates zod.url() which doesn't exist in zod v4; remove it from OpenAPI spec

@@ -3,13 +3,25 @@ info:
   # Do not change the title, if the title changes, the import paths will be broken
   title: Api
   version: 0.1.0
-  description: API specification
+  description: ClosetIQ API specification
 servers:
   - url: /api
     description: Base API path
 tags:
   - name: health
     description: Health operations
+  - name: wardrobe
+    description: Wardrobe item management
+  - name: outfits
+    description: AI outfit generation and refinement
+  - name: saved-outfits
+    description: Saved and worn outfit management
+  - name: feedback
+    description: Outfit feedback
+  - name: pinterest
+    description: Pinterest inspiration analysis
+  - name: storage
+    description: Object storage upload and serving
 paths:
   /healthz:
     get:
@@ -24,8 +36,684 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/HealthStatus"
+
+  # ── Wardrobe ─────────────────────────────────────────────────────────────
+  /wardrobe:
+    get:
+      operationId: listWardrobeItems
+      tags: [wardrobe]
+      summary: List wardrobe items for the current user
+      parameters:
+        - name: category
+          in: query
+          required: false
+          schema:
+            type: string
+            enum: [tops, bottoms, dresses, gym_wear, swimwear, shoes, outerwear, accessories]
+        - name: search
+          in: query
+          required: false
+          schema:
+            type: string
+          description: Natural language search query
+        - name: limit
+          in: query
+          required: false
+          schema:
+            type: integer
+            default: 50
+        - name: offset
+          in: query
+          required: false
+          schema:
+            type: integer
+            default: 0
+      responses:
+        "200":
+          description: List of wardrobe items
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/WardrobeItemListResponse"
+        "401":
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+    post:
+      operationId: createWardrobeItem
+      tags: [wardrobe]
+      summary: Create a new wardrobe item
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/WardrobeItemInput"
+      responses:
+        "201":
+          description: Created wardrobe item
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/WardrobeItem"
+        "400":
+          description: Invalid input
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "401":
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+
+  /wardrobe/stats:
+    get:
+      operationId: getWardrobeStats
+      tags: [wardrobe]
+      summary: Get wardrobe statistics for the current user
+      responses:
+        "200":
+          description: Wardrobe statistics
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/WardrobeStats"
+        "401":
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+
+  /wardrobe/insights:
+    get:
+      operationId: getWardrobeInsights
+      tags: [wardrobe]
+      summary: Get closet insights (unworn items, most worn, forgotten treasures)
+      responses:
+        "200":
+          description: Closet insights
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/WardrobeInsights"
+        "401":
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+
+  /wardrobe/extract-attributes:
+    post:
+      operationId: extractClothingAttributes
+      tags: [wardrobe]
+      summary: Use AI to extract clothing attributes from an uploaded image
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AttributeExtractionInput"
+      responses:
+        "200":
+          description: Extracted clothing attributes
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ExtractedAttributes"
+        "400":
+          description: Invalid input
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "401":
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+
+  /wardrobe/{id}:
+    get:
+      operationId: getWardrobeItem
+      tags: [wardrobe]
+      summary: Get a single wardrobe item
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+      responses:
+        "200":
+          description: Wardrobe item
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/WardrobeItem"
+        "404":
+          description: Not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+    patch:
+      operationId: updateWardrobeItem
+      tags: [wardrobe]
+      summary: Update a wardrobe item
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/WardrobeItemUpdate"
+      responses:
+        "200":
+          description: Updated wardrobe item
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/WardrobeItem"
+        "404":
+          description: Not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+    delete:
+      operationId: deleteWardrobeItem
+      tags: [wardrobe]
+      summary: Delete a wardrobe item
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+      responses:
+        "204":
+          description: Deleted
+        "404":
+          description: Not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+
+  # ── Outfit Generation ─────────────────────────────────────────────────────
+  /outfits/generate:
+    post:
+      operationId: generateOutfits
+      tags: [outfits]
+      summary: Generate outfit suggestions based on context
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/OutfitGenerationInput"
+      responses:
+        "200":
+          description: Generated outfit suggestions
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/OutfitSuggestionsResult"
+        "400":
+          description: Invalid input
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "401":
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+
+  /outfits/refine:
+    post:
+      operationId: refineOutfit
+      tags: [outfits]
+      summary: Refine an existing outfit suggestion based on user feedback
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/OutfitRefinementInput"
+      responses:
+        "200":
+          description: Refined outfit suggestion
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/OutfitSuggestion"
+        "400":
+          description: Invalid input
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "401":
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+
+  /outfits/match-piece:
+    post:
+      operationId: matchPiece
+      tags: [outfits]
+      summary: Generate outfits built around a specific wardrobe item
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/MatchPieceInput"
+      responses:
+        "200":
+          description: Outfit suggestions for the piece
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/OutfitSuggestionsResult"
+        "400":
+          description: Invalid input
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "401":
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+
+  /outfits/recent-history:
+    get:
+      operationId: getRecentOutfitHistory
+      tags: [outfits]
+      summary: Get recent outfit generation history for the current user
+      parameters:
+        - name: limit
+          in: query
+          required: false
+          schema:
+            type: integer
+            default: 10
+      responses:
+        "200":
+          description: Recent outfit history
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/RecommendationHistory"
+        "401":
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+
+  # ── Outfit Feedback ───────────────────────────────────────────────────────
+  /outfit-feedback:
+    post:
+      operationId: submitOutfitFeedback
+      tags: [feedback]
+      summary: Submit feedback on a generated outfit
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/OutfitFeedbackInput"
+      responses:
+        "201":
+          description: Feedback recorded
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/OutfitFeedback"
+        "400":
+          description: Invalid input
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "401":
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+
+  # ── Saved Outfits ─────────────────────────────────────────────────────────
+  /saved-outfits:
+    get:
+      operationId: listSavedOutfits
+      tags: [saved-outfits]
+      summary: List saved outfits for the current user
+      parameters:
+        - name: worn
+          in: query
+          required: false
+          schema:
+            type: boolean
+          description: Filter by worn status
+      responses:
+        "200":
+          description: List of saved outfits
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/SavedOutfit"
+        "401":
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+    post:
+      operationId: saveOutfit
+      tags: [saved-outfits]
+      summary: Save an outfit
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SavedOutfitInput"
+      responses:
+        "201":
+          description: Saved outfit
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SavedOutfit"
+        "400":
+          description: Invalid input
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "401":
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+
+  /saved-outfits/{id}:
+    patch:
+      operationId: updateSavedOutfit
+      tags: [saved-outfits]
+      summary: Update a saved outfit (e.g., mark as worn, rename)
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SavedOutfitUpdate"
+      responses:
+        "200":
+          description: Updated saved outfit
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SavedOutfit"
+        "404":
+          description: Not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+    delete:
+      operationId: deleteSavedOutfit
+      tags: [saved-outfits]
+      summary: Delete a saved outfit
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+      responses:
+        "204":
+          description: Deleted
+        "404":
+          description: Not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+
+  # ── Pinterest ─────────────────────────────────────────────────────────────
+  /pinterest:
+    get:
+      operationId: listPinterestReferences
+      tags: [pinterest]
+      summary: List Pinterest references for the current user
+      responses:
+        "200":
+          description: List of Pinterest references
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/PinterestReference"
+        "401":
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+
+  /pinterest/analyze:
+    post:
+      operationId: analyzePinterestImage
+      tags: [pinterest]
+      summary: Analyze a Pinterest image and recreate the aesthetic with owned clothing
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PinterestAnalysisInput"
+      responses:
+        "200":
+          description: Analysis result with recreated outfit and missing pieces
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PinterestAnalysisResult"
+        "400":
+          description: Invalid input
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "401":
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+
+  /pinterest/{id}:
+    delete:
+      operationId: deletePinterestReference
+      tags: [pinterest]
+      summary: Delete a Pinterest reference
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+      responses:
+        "204":
+          description: Deleted
+        "404":
+          description: Not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+
+  # ── Storage ───────────────────────────────────────────────────────────────
+  /storage/uploads/request-url:
+    post:
+      tags: [storage]
+      operationId: requestUploadUrl
+      summary: Request a presigned URL for file upload
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UploadUrlRequest"
+      responses:
+        "200":
+          description: Presigned upload URL generated
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/UploadUrlResponse"
+        "400":
+          description: Missing or invalid fields
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "500":
+          description: Failed to generate upload URL
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+
+  /storage/confirm-upload:
+    post:
+      tags: [storage]
+      operationId: confirmUpload
+      summary: Confirm a direct upload and register ownership ACL
+      description: Call after uploading to the presigned URL to set ownership so the file can be served via GET /storage/objects/{objectPath}.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ConfirmUploadRequest"
+      responses:
+        "200":
+          description: Ownership registered successfully
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ConfirmUploadResponse"
+        "400":
+          description: Missing objectPath
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "401":
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "404":
+          description: Object not found or upload not yet complete
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+
+  /storage/public-objects/{filePath}:
+    get:
+      tags: [storage]
+      operationId: getPublicObject
+      summary: Serve a public asset
+      parameters:
+        - name: filePath
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Object content
+          content:
+            "*/*":
+              schema:
+                type: string
+                format: binary
+        "404":
+          description: Not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+
+  /storage/objects/{objectPath}:
+    get:
+      tags: [storage]
+      operationId: getStorageObject
+      summary: Serve a stored object
+      parameters:
+        - name: objectPath
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Object content
+          content:
+            "*/*":
+              schema:
+                type: string
+                format: binary
+        "404":
+          description: Not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+
 components:
   schemas:
+    # ── Health ──────────────────────────────────────────────────────────────
     HealthStatus:
       type: object
       properties:
@@ -34,3 +722,555 @@ components:
       required:
         - status
 
+    # ── Shared ──────────────────────────────────────────────────────────────
+    ErrorEnvelope:
+      type: object
+      required: [error]
+      properties:
+        error:
+          type: string
+
+    # ── Wardrobe ─────────────────────────────────────────────────────────────
+    WardrobeItem:
+      type: object
+      required: [id, userId, imageUrl, category, createdAt, updatedAt]
+      properties:
+        id:
+          type: integer
+        userId:
+          type: string
+        imageUrl:
+          type: string
+          description: Object storage path for the (background-removed) image
+        originalImageUrl:
+          type: ["string", "null"]
+          description: Object storage path for the original uploaded image
+        category:
+          type: string
+          enum: [tops, bottoms, dresses, gym_wear, swimwear, shoes, outerwear, accessories]
+        colors:
+          type: array
+          items:
+            type: string
+          default: []
+        silhouette:
+          type: ["string", "null"]
+        sleeveLength:
+          type: ["string", "null"]
+        neckline:
+          type: ["string", "null"]
+        material:
+          type: ["string", "null"]
+        seasons:
+          type: array
+          items:
+            type: string
+          default: []
+        warmthLevel:
+          type: ["integer", "null"]
+          description: 1 (light) to 5 (heavy)
+        styleDescriptors:
+          type: array
+          items:
+            type: string
+          default: []
+        lastWornAt:
+          type: ["string", "null"]
+          format: date-time
+        wornCount:
+          type: integer
+          default: 0
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+
+    WardrobeItemListResponse:
+      type: object
+      required: [items, total]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/WardrobeItem"
+        total:
+          type: integer
+
+    WardrobeItemInput:
+      type: object
+      required: [imageUrl, category]
+      properties:
+        imageUrl:
+          type: string
+        originalImageUrl:
+          type: ["string", "null"]
+        category:
+          type: string
+          enum: [tops, bottoms, dresses, gym_wear, swimwear, shoes, outerwear, accessories]
+        colors:
+          type: array
+          items:
+            type: string
+          default: []
+        silhouette:
+          type: ["string", "null"]
+        sleeveLength:
+          type: ["string", "null"]
+        neckline:
+          type: ["string", "null"]
+        material:
+          type: ["string", "null"]
+        seasons:
+          type: array
+          items:
+            type: string
+          default: []
+        warmthLevel:
+          type: ["integer", "null"]
+        styleDescriptors:
+          type: array
+          items:
+            type: string
+          default: []
+
+    WardrobeItemUpdate:
+      type: object
+      properties:
+        imageUrl:
+          type: ["string", "null"]
+        category:
+          type: ["string", "null"]
+          enum: [tops, bottoms, dresses, gym_wear, swimwear, shoes, outerwear, accessories, null]
+        colors:
+          type: array
+          items:
+            type: string
+        silhouette:
+          type: ["string", "null"]
+        sleeveLength:
+          type: ["string", "null"]
+        neckline:
+          type: ["string", "null"]
+        material:
+          type: ["string", "null"]
+        seasons:
+          type: array
+          items:
+            type: string
+        warmthLevel:
+          type: ["integer", "null"]
+        styleDescriptors:
+          type: array
+          items:
+            type: string
+        lastWornAt:
+          type: ["string", "null"]
+          format: date-time
+
+    AttributeExtractionInput:
+      type: object
+      required: [imageUrl]
+      properties:
+        imageUrl:
+          type: string
+          description: Public-accessible URL or object storage path of the clothing image
+
+    ExtractedAttributes:
+      type: object
+      properties:
+        category:
+          type: ["string", "null"]
+          enum: [tops, bottoms, dresses, gym_wear, swimwear, shoes, outerwear, accessories, null]
+        colors:
+          type: array
+          items:
+            type: string
+        silhouette:
+          type: ["string", "null"]
+        sleeveLength:
+          type: ["string", "null"]
+        neckline:
+          type: ["string", "null"]
+        material:
+          type: ["string", "null"]
+        seasons:
+          type: array
+          items:
+            type: string
+        warmthLevel:
+          type: ["integer", "null"]
+        styleDescriptors:
+          type: array
+          items:
+            type: string
+
+    WardrobeStats:
+      type: object
+      required: [totalItems, unwornCount, recentlyAddedCount, categoryBreakdown]
+      properties:
+        totalItems:
+          type: integer
+        unwornCount:
+          type: integer
+        recentlyAddedCount:
+          type: integer
+          description: Items added in the last 30 days
+        categoryBreakdown:
+          type: array
+          items:
+            $ref: "#/components/schemas/CategoryCount"
+
+    CategoryCount:
+      type: object
+      required: [category, count]
+      properties:
+        category:
+          type: string
+        count:
+          type: integer
+
+    WardrobeInsights:
+      type: object
+      required: [unwornItems, mostWornItems, forgottenTreasures, topRatedOutfitItems]
+      properties:
+        unwornItems:
+          type: array
+          items:
+            $ref: "#/components/schemas/WardrobeItem"
+          description: Items not worn in 7+ months
+        mostWornItems:
+          type: array
+          items:
+            $ref: "#/components/schemas/WardrobeItem"
+        forgottenTreasures:
+          type: array
+          items:
+            $ref: "#/components/schemas/WardrobeItem"
+          description: Owned items that have never appeared in a recommendation
+        topRatedOutfitItems:
+          type: array
+          items:
+            $ref: "#/components/schemas/WardrobeItem"
+          description: Items that appear in highest-rated/accepted outfits
+
+    # ── Outfit Items ──────────────────────────────────────────────────────────
+    OutfitItem:
+      type: object
+      required: [wardrobeItemId, role]
+      properties:
+        wardrobeItemId:
+          type: integer
+        role:
+          type: string
+          description: e.g. top, bottom, shoes, outerwear, accessory
+        wardrobeItem:
+          $ref: "#/components/schemas/WardrobeItem"
+
+    # ── Outfit Generation ─────────────────────────────────────────────────────
+    OutfitGenerationInput:
+      type: object
+      required: [context]
+      properties:
+        context:
+          type: string
+          description: Free-text description of occasion, weather, vibe, activity
+        count:
+          type: integer
+          default: 3
+          description: Number of outfit suggestions to generate
+
+    OutfitSuggestion:
+      type: object
+      required: [items, confidence, explanations]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/OutfitItem"
+        confidence:
+          type: number
+          description: 0-1 confidence score
+        explanations:
+          type: array
+          items:
+            type: string
+          description: Bullet-point explanations of why this outfit works
+        occasion:
+          type: ["string", "null"]
+        weather:
+          type: ["string", "null"]
+        vibe:
+          type: ["string", "null"]
+
+    OutfitSuggestionsResult:
+      type: object
+      required: [suggestions, extractedContext, historyId]
+      properties:
+        suggestions:
+          type: array
+          items:
+            $ref: "#/components/schemas/OutfitSuggestion"
+        extractedContext:
+          $ref: "#/components/schemas/ExtractedContext"
+        historyId:
+          type: integer
+          description: ID in recommendation_history for feedback linking
+
+    ExtractedContext:
+      type: object
+      properties:
+        occasion:
+          type: ["string", "null"]
+        weather:
+          type: ["string", "null"]
+        activity:
+          type: ["string", "null"]
+        dresscode:
+          type: ["string", "null"]
+        vibe:
+          type: ["string", "null"]
+        comfort:
+          type: ["string", "null"]
+
+    OutfitRefinementInput:
+      type: object
+      required: [currentItems, request]
+      properties:
+        currentItems:
+          type: array
+          items:
+            $ref: "#/components/schemas/OutfitItem"
+          description: The current outfit items to refine
+        request:
+          type: string
+          description: Free-text refinement request
+        originalContext:
+          type: ["string", "null"]
+          description: The original context string used to generate this outfit
+        historyId:
+          type: ["integer", "null"]
+          description: Recommendation history ID for continuity
+
+    MatchPieceInput:
+      type: object
+      required: [wardrobeItemId]
+      properties:
+        wardrobeItemId:
+          type: integer
+        count:
+          type: integer
+          default: 3
+
+    RecommendationHistory:
+      type: object
+      required: [id, context, createdAt]
+      properties:
+        id:
+          type: integer
+        context:
+          type: string
+        extractedContext:
+          $ref: "#/components/schemas/ExtractedContext"
+        createdAt:
+          type: string
+          format: date-time
+
+    # ── Outfit Feedback ───────────────────────────────────────────────────────
+    OutfitFeedbackInput:
+      type: object
+      required: [changeType]
+      properties:
+        historyId:
+          type: ["integer", "null"]
+        wardrobeItemIds:
+          type: array
+          items:
+            type: integer
+          description: IDs of the wardrobe items in the outfit being rated
+        changeType:
+          type: string
+          enum:
+            - different_top
+            - different_bottom
+            - different_shoes
+            - different_colour
+            - doesnt_flatter
+            - doesnt_feel_like_me
+            - too_formal
+            - too_casual
+            - too_hot
+            - too_cold
+            - accepted
+        note:
+          type: ["string", "null"]
+          description: Optional free-text note
+
+    OutfitFeedback:
+      type: object
+      required: [id, changeType, createdAt]
+      properties:
+        id:
+          type: integer
+        historyId:
+          type: ["integer", "null"]
+        changeType:
+          type: string
+        note:
+          type: ["string", "null"]
+        createdAt:
+          type: string
+          format: date-time
+
+    # ── Saved Outfits ─────────────────────────────────────────────────────────
+    SavedOutfit:
+      type: object
+      required: [id, items, isWorn, createdAt]
+      properties:
+        id:
+          type: integer
+        name:
+          type: ["string", "null"]
+        occasion:
+          type: ["string", "null"]
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/OutfitItem"
+        isWorn:
+          type: boolean
+          default: false
+        wornAt:
+          type: ["string", "null"]
+          format: date-time
+        createdAt:
+          type: string
+          format: date-time
+
+    SavedOutfitInput:
+      type: object
+      required: [items]
+      properties:
+        name:
+          type: ["string", "null"]
+        occasion:
+          type: ["string", "null"]
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/OutfitItem"
+
+    SavedOutfitUpdate:
+      type: object
+      properties:
+        name:
+          type: ["string", "null"]
+        occasion:
+          type: ["string", "null"]
+        isWorn:
+          type: boolean
+        wornAt:
+          type: ["string", "null"]
+          format: date-time
+
+    # ── Pinterest ─────────────────────────────────────────────────────────────
+    PinterestReference:
+      type: object
+      required: [id, imageUrl, createdAt]
+      properties:
+        id:
+          type: integer
+        imageUrl:
+          type: string
+          description: Object storage path of the uploaded Pinterest image
+        styleDescriptors:
+          type: array
+          items:
+            type: string
+        recreatedItems:
+          type: array
+          items:
+            $ref: "#/components/schemas/OutfitItem"
+        missingPieces:
+          type: array
+          items:
+            type: string
+        analysisExplanation:
+          type: ["string", "null"]
+        createdAt:
+          type: string
+          format: date-time
+
+    PinterestAnalysisInput:
+      type: object
+      required: [imageObjectPath]
+      properties:
+        imageObjectPath:
+          type: string
+          description: Object storage path of the uploaded Pinterest image
+
+    PinterestAnalysisResult:
+      type: object
+      required: [styleDescriptors, missingPieces, explanation, referenceId]
+      properties:
+        referenceId:
+          type: integer
+        styleDescriptors:
+          type: array
+          items:
+            type: string
+        recreatedItems:
+          type: array
+          items:
+            $ref: "#/components/schemas/OutfitItem"
+        missingPieces:
+          type: array
+          items:
+            type: string
+          description: Descriptions of clothing needed to complete the recreation
+        explanation:
+          type: string
+
+    # ── Storage ───────────────────────────────────────────────────────────────
+    UploadUrlRequest:
+      type: object
+      required: [name, size, contentType]
+      properties:
+        name:
+          type: string
+          minLength: 1
+        size:
+          type: integer
+          minimum: 1
+        contentType:
+          type: string
+          minLength: 1
+
+    ConfirmUploadRequest:
+      type: object
+      required: [objectPath]
+      properties:
+        objectPath:
+          type: string
+          description: Entity ID returned from POST /storage/uploads/request-url
+
+    ConfirmUploadResponse:
+      type: object
+      required: [ok, objectPath]
+      properties:
+        ok:
+          type: boolean
+        objectPath:
+          type: string
+          description: Confirmed entity ID for use with GET /storage/objects/{objectPath}
+
+    UploadUrlResponse:
+      type: object
+      required: [uploadURL, objectPath]
+      properties:
+        uploadURL:
+          type: string
+          description: Presigned GCS URL for PUT upload
+        objectPath:
+          type: string
