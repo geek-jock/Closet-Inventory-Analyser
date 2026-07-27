@@ -149,6 +149,43 @@ paths:
               schema:
                 $ref: "#/components/schemas/ErrorEnvelope"
 
+  /wardrobe/process-image:
+    post:
+      operationId: processWardrobeImage
+      tags: [wardrobe]
+      summary: Remove background from a wardrobe item image using AI
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ProcessImageInput"
+      responses:
+        "200":
+          description: Image processed — background removed
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ProcessImageResult"
+        "400":
+          description: Invalid input
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "401":
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "500":
+          description: Processing failed
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+
   /wardrobe/extract-attributes:
     post:
       operationId: extractClothingAttributes
@@ -875,7 +912,7 @@ components:
       properties:
         imageUrl:
           type: string
-          description: Public-accessible URL or object storage path of the clothing image
+          description: Entity ID of the uploaded clothing image (returned by confirm-upload)
 
     ExtractedAttributes:
       type: object
@@ -1201,6 +1238,25 @@ components:
         createdAt:
           type: string
           format: date-time
+
+    ProcessImageInput:
+      type: object
+      required: [objectPath]
+      properties:
+        objectPath:
+          type: string
+          description: Entity ID of the uploaded image to process
+
+    ProcessImageResult:
+      type: object
+      required: [processedObjectPath, originalObjectPath]
+      properties:
+        processedObjectPath:
+          type: string
+          description: Entity ID of the background-removed image
+        originalObjectPath:
+          type: string
+          description: Entity ID of the original uploaded image
 
     PinterestAnalysisInput:
       type: object

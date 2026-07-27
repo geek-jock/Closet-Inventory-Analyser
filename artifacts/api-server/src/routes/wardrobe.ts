@@ -1,5 +1,5 @@
 import { Router, type IRouter } from "express";
-import { eq, and, sql, isNull, lte } from "drizzle-orm";
+import { eq, and, sql } from "drizzle-orm";
 import { db, wardrobeItemsTable } from "@workspace/db";
 import {
   CreateWardrobeItemBody,
@@ -11,19 +11,23 @@ import {
   ListWardrobeItemsQueryParams,
 } from "@workspace/api-zod";
 import { requireAuth, getUserId } from "../lib/auth";
+import { ObjectNotFoundError, ObjectStorageService } from "../lib/objectStorage";
+import { ObjectPermission } from "../lib/objectAcl";
+import { openai, removeImageBackground } from "@workspace/integrations-openai-ai-server";
 
 const router: IRouter = Router();
+const objectStorageService = new ObjectStorageService();
 
-// GET /wardrobe
+// ── GET /wardrobe ─────────────────────────────────────────────────────────────
 router.get("/wardrobe", requireAuth, async (req, res): Promise<void> => {
   const userId = getUserId(req);
   const query = ListWardrobeItemsQueryParams.safeParse(req.query);
   const { category, search, limit = 50, offset = 0 } = query.success ? query.data : {};
 
-  let conditions = [eq(wardrobeItemsTable.userId, userId)];
+  const conditions: ReturnType<typeof eq>[] = [eq(wardrobeItemsTable.userId, userId)];
 
   if (category) {
-    conditions.push(eq(wardrobeItemsTable.category, category));
+    conditions.push(eq(wardrobeItemsTable.category, category) as any);
   }
 
   if (search) {
@@ -34,8 +38,11 @@ router.get("/wardrobe", requireAuth, async (req, res): Promise<void> => {
         array_to_string(${wardrobeItemsTable.colors}, ' ') ilike ${term} OR
         array_to_string(${wardrobeItemsTable.styleDescriptors}, ' ') ilike ${term} OR
         ${wardrobeItemsTable.material} ilike ${term} OR
+        ${wardrobeItemsTable.silhouette} ilike ${term} OR
+        ${wardrobeItemsTable.neckline} ilike ${term} OR
+        array_to_string(${wardrobeItemsTable.seasons}, ' ') ilike ${term} OR
         (${search.toLowerCase().includes("haven't worn") || search.toLowerCase().includes("not worn")} AND ${wardrobeItemsTable.wornCount} = 0)
-      )`
+      )` as any
     );
   }
 
@@ -56,7 +63,7 @@ router.get("/wardrobe", requireAuth, async (req, res): Promise<void> => {
   res.json({ items, total: Number(countResult[0]?.count ?? 0) });
 });
 
-// POST /wardrobe
+// ── POST /wardrobe ────────────────────────────────────────────────────────────
 router.post("/wardrobe", requireAuth, async (req, res): Promise<void> => {
   const userId = getUserId(req);
   const parsed = CreateWardrobeItemBody.safeParse(req.body);
@@ -73,13 +80,11 @@ router.post("/wardrobe", requireAuth, async (req, res): Promise<void> => {
   res.status(201).json(item);
 });
 
-// GET /wardrobe/stats
+// ── GET /wardrobe/stats ───────────────────────────────────────────────────────
 router.get("/wardrobe/stats", requireAuth, async (req, res): Promise<void> => {
   const userId = getUserId(req);
   const thirtyDaysAgo = new Date();
   thirtyDaysAgo.setDate(thirtyDaysAgo.getDate() - 30);
-  const sevenMonthsAgo = new Date();
-  sevenMonthsAgo.setMonth(sevenMonthsAgo.getMonth() - 7);
 
   const [allItems, recentItems, unwornItems, categoryRows] = await Promise.all([
     db.select({ count: sql<number>`count(*)` }).from(wardrobeItemsTable).where(eq(wardrobeItemsTable.userId, userId)),
@@ -104,14 +109,13 @@ router.get("/wardrobe/stats", requireAuth, async (req, res): Promise<void> => {
   });
 });
 
-// GET /wardrobe/insights
+// ── GET /wardrobe/insights ────────────────────────────────────────────────────
 router.get("/wardrobe/insights", requireAuth, async (req, res): Promise<void> => {
   const userId = getUserId(req);
   const sevenMonthsAgo = new Date();
   sevenMonthsAgo.setMonth(sevenMonthsAgo.getMonth() - 7);
 
   const [unwornItems, mostWornItems, forgottenTreasures, topRatedOutfitItems] = await Promise.all([
-    // Items not worn in 7+ months
     db
       .select()
       .from(wardrobeItemsTable)
@@ -122,21 +126,18 @@ router.get("/wardrobe/insights", requireAuth, async (req, res): Promise<void> =>
         )
       )
       .limit(10),
-    // Most worn items
     db
       .select()
       .from(wardrobeItemsTable)
       .where(and(eq(wardrobeItemsTable.userId, userId), sql`${wardrobeItemsTable.wornCount} > 0`))
       .orderBy(sql`${wardrobeItemsTable.wornCount} DESC`)
       .limit(10),
-    // Never worn items (forgotten treasures)
     db
       .select()
       .from(wardrobeItemsTable)
       .where(and(eq(wardrobeItemsTable.userId, userId), eq(wardrobeItemsTable.wornCount, 0)))
       .orderBy(wardrobeItemsTable.createdAt)
       .limit(10),
-    // Top rated — for now return most recently worn
     db
       .select()
       .from(wardrobeItemsTable)
@@ -148,29 +149,197 @@ router.get("/wardrobe/insights", requireAuth, async (req, res): Promise<void> =>
   res.json({ unwornItems, mostWornItems, forgottenTreasures, topRatedOutfitItems });
 });
 
-// POST /wardrobe/extract-attributes
+// ── POST /wardrobe/process-image ──────────────────────────────────────────────
+// Remove background from an uploaded garment image using AI.
+router.post("/wardrobe/process-image", requireAuth, async (req, res): Promise<void> => {
+  const userId = getUserId(req);
+  const { objectPath } = req.body as { objectPath?: string };
+
+  if (!objectPath || typeof objectPath !== "string") {
+    res.status(400).json({ error: "objectPath is required" });
+    return;
+  }
+
+  try {
+    // Resolve object — uniform 404 for missing or unauthorized (no existence oracle)
+    let objectFile;
+    try {
+      objectFile = await objectStorageService.getObjectEntityFile(objectPath);
+    } catch {
+      res.status(404).json({ error: "Image not found" });
+      return;
+    }
+
+    const canAccess = await objectStorageService.canAccessObjectEntity({
+      userId,
+      objectFile,
+      requestedPermission: ObjectPermission.READ,
+    });
+    if (!canAccess) {
+      res.status(404).json({ error: "Image not found" });
+      return;
+    }
+
+    const [[buffer], [metadata]] = await Promise.all([
+      objectFile.download(),
+      objectFile.getMetadata(),
+    ]);
+
+    const contentType = (metadata.contentType as string) || "image/jpeg";
+
+    // Remove background via OpenAI gpt-image-1
+    const processedBuffer = await removeImageBackground(buffer, contentType);
+
+    // Store the processed image server-side
+    const processedEntityId = await objectStorageService.uploadObjectBuffer(
+      processedBuffer,
+      "image/png",
+      userId,
+      "processed",
+    );
+
+    res.json({ processedObjectPath: processedEntityId, originalObjectPath: objectPath });
+  } catch (error) {
+    if (error instanceof ObjectNotFoundError) {
+      res.status(404).json({ error: "Image not found" });
+      return;
+    }
+    (req as any).log?.error?.({ err: error }, "Failed to process image");
+    console.error("process-image error:", error);
+    res.status(500).json({ error: "Failed to process image" });
+  }
+});
+
+// ── POST /wardrobe/extract-attributes ─────────────────────────────────────────
+// Use OpenAI Vision (gpt-4o) to extract clothing attributes from a stored image.
 router.post("/wardrobe/extract-attributes", requireAuth, async (req, res): Promise<void> => {
+  const userId = getUserId(req);
   const parsed = ExtractClothingAttributesBody.safeParse(req.body);
   if (!parsed.success) {
     res.status(400).json({ error: parsed.error.message });
     return;
   }
 
-  // Placeholder — AI extraction is implemented in Task 2
-  res.json({
-    category: null,
-    colors: [],
-    silhouette: null,
-    sleeveLength: null,
-    neckline: null,
-    material: null,
-    seasons: [],
-    warmthLevel: null,
-    styleDescriptors: [],
-  });
+  const { imageUrl } = parsed.data;
+
+  let base64Image: string;
+  let contentType: string;
+
+  try {
+    // Entity ID only — arbitrary remote URL fetching is not supported (SSRF risk).
+    // The upload flow always provides a GCS entity ID; enforce ownership ACL.
+    let objectFile;
+    try {
+      objectFile = await objectStorageService.getObjectEntityFile(imageUrl);
+    } catch {
+      res.status(404).json({ error: "Image not found" });
+      return;
+    }
+
+    const canAccess = await objectStorageService.canAccessObjectEntity({
+      userId,
+      objectFile,
+      requestedPermission: ObjectPermission.READ,
+    });
+    if (!canAccess) {
+      res.status(404).json({ error: "Image not found" });
+      return;
+    }
+
+    const [[buffer], [metadata]] = await Promise.all([
+      objectFile.download(),
+      objectFile.getMetadata(),
+    ]);
+    base64Image = buffer.toString("base64");
+    contentType = (metadata.contentType as string) || "image/jpeg";
+  } catch (error) {
+    (req as any).log?.error?.({ err: error }, "Failed to fetch image for attribute extraction");
+    // Return empty attributes instead of failing — user can fill in manually
+    res.json({
+      category: null,
+      colors: [],
+      silhouette: null,
+      sleeveLength: null,
+      neckline: null,
+      material: null,
+      seasons: [],
+      warmthLevel: null,
+      styleDescriptors: [],
+    });
+    return;
+  }
+
+  try {
+    const response = await openai.chat.completions.create({
+      model: "gpt-4o",
+      response_format: { type: "json_object" },
+      max_tokens: 600,
+      messages: [
+        {
+          role: "user",
+          content: [
+            {
+              type: "image_url",
+              image_url: { url: `data:${contentType};base64,${base64Image}` },
+            },
+            {
+              type: "text",
+              text: `Analyze this clothing item and return a JSON object with exactly these fields:
+- category: one of "tops", "bottoms", "dresses", "gym_wear", "swimwear", "shoes", "outerwear", "accessories"
+- colors: array of specific color names (e.g. ["navy blue", "white stripe"])
+- silhouette: overall shape/fit (e.g. "slim fit", "oversized", "relaxed", "A-line", "fitted") or null
+- sleeveLength: for tops/dresses only — "sleeveless", "short sleeve", "3/4 sleeve", or "long sleeve" — null otherwise
+- neckline: for tops/dresses only — "crew neck", "v-neck", "scoop neck", "turtleneck", "collar", "off-shoulder" — null otherwise
+- material: primary fabric (e.g. "cotton", "linen", "denim", "silk", "wool", "polyester", "knit") or null
+- seasons: array of suitable seasons from ["spring", "summer", "fall", "winter"]
+- warmthLevel: integer 1-5 (1=very light/summer, 3=medium, 5=very warm/winter) or null
+- styleDescriptors: array of 2-4 style tags (e.g. ["casual", "minimal", "preppy", "streetwear", "classic", "bohemian"])
+
+Return only valid JSON. Use null for unknown fields, empty arrays for unknown arrays.`,
+            },
+          ],
+        },
+      ],
+    });
+
+    const content = response.choices[0]?.message?.content ?? "{}";
+    let attrs: Record<string, unknown> = {};
+    try {
+      attrs = JSON.parse(content) as Record<string, unknown>;
+    } catch {
+      // ignore parse errors — return empty below
+    }
+
+    res.json({
+      category: typeof attrs.category === "string" ? attrs.category : null,
+      colors: Array.isArray(attrs.colors) ? attrs.colors : [],
+      silhouette: typeof attrs.silhouette === "string" ? attrs.silhouette : null,
+      sleeveLength: typeof attrs.sleeveLength === "string" ? attrs.sleeveLength : null,
+      neckline: typeof attrs.neckline === "string" ? attrs.neckline : null,
+      material: typeof attrs.material === "string" ? attrs.material : null,
+      seasons: Array.isArray(attrs.seasons) ? attrs.seasons : [],
+      warmthLevel: typeof attrs.warmthLevel === "number" ? Math.round(attrs.warmthLevel) : null,
+      styleDescriptors: Array.isArray(attrs.styleDescriptors) ? attrs.styleDescriptors : [],
+    });
+  } catch (error) {
+    (req as any).log?.error?.({ err: error }, "OpenAI attribute extraction failed");
+    console.error("extract-attributes OpenAI error:", error);
+    // Soft failure — return empty so user can fill in manually
+    res.json({
+      category: null,
+      colors: [],
+      silhouette: null,
+      sleeveLength: null,
+      neckline: null,
+      material: null,
+      seasons: [],
+      warmthLevel: null,
+      styleDescriptors: [],
+    });
+  }
 });
 
-// GET /wardrobe/:id
+// ── GET /wardrobe/:id ─────────────────────────────────────────────────────────
 router.get("/wardrobe/:id", requireAuth, async (req, res): Promise<void> => {
   const userId = getUserId(req);
   const params = GetWardrobeItemParams.safeParse(req.params);
@@ -192,7 +361,7 @@ router.get("/wardrobe/:id", requireAuth, async (req, res): Promise<void> => {
   res.json(item);
 });
 
-// PATCH /wardrobe/:id
+// ── PATCH /wardrobe/:id ───────────────────────────────────────────────────────
 router.patch("/wardrobe/:id", requireAuth, async (req, res): Promise<void> => {
   const userId = getUserId(req);
   const params = UpdateWardrobeItemParams.safeParse(req.params);
@@ -207,14 +376,14 @@ router.patch("/wardrobe/:id", requireAuth, async (req, res): Promise<void> => {
     return;
   }
 
-  // Strip null values — DB columns use undefined (skip) not null (set to null)
+  // Filter out explicit nulls — DB columns use undefined (omit) not null (set)
   const updateData = Object.fromEntries(
     Object.entries(parsed.data).filter(([, v]) => v !== null)
   );
 
   const [item] = await db
     .update(wardrobeItemsTable)
-    .set(updateData)
+    .set({ ...updateData, updatedAt: new Date() })
     .where(and(eq(wardrobeItemsTable.id, params.data.id), eq(wardrobeItemsTable.userId, userId)))
     .returning();
 
@@ -226,7 +395,7 @@ router.patch("/wardrobe/:id", requireAuth, async (req, res): Promise<void> => {
   res.json(item);
 });
 
-// DELETE /wardrobe/:id
+// ── DELETE /wardrobe/:id ──────────────────────────────────────────────────────
 router.delete("/wardrobe/:id", requireAuth, async (req, res): Promise<void> => {
   const userId = getUserId(req);
   const params = DeleteWardrobeItemParams.safeParse(req.params);

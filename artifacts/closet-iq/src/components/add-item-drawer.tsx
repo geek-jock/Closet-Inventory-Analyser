@@ -1,6 +1,12 @@
 import { useState } from "react";
-import { useExtractClothingAttributes, useCreateWardrobeItem, ExtractedAttributes } from "@workspace/api-client-react";
-import { Upload, Loader2, Sparkles } from "lucide-react";
+import {
+  useExtractClothingAttributes,
+  useCreateWardrobeItem,
+  useProcessWardrobeImage,
+  ExtractedAttributes,
+  WardrobeItemInputCategory,
+} from "@workspace/api-client-react";
+import { Upload, Loader2, Sparkles, Scissors } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -9,12 +15,26 @@ import { useUpload } from "@/hooks/use-upload";
 import { useQueryClient } from "@tanstack/react-query";
 import { getListWardrobeItemsQueryKey, getGetWardrobeStatsQueryKey } from "@workspace/api-client-react";
 
-export default function AddItemDrawer({ open, onOpenChange }: { open: boolean; onOpenChange: (v: boolean) => void }) {
-  const [step, setStep] = useState<"upload" | "analyzing" | "review">("upload");
+type Step = "upload" | "processing" | "analyzing" | "review";
+
+const WARMTH_LABELS = ["", "Very Light", "Light", "Medium", "Warm", "Very Warm"];
+const SEASON_OPTIONS = ["spring", "summer", "fall", "winter"];
+
+export default function AddItemDrawer({
+  open,
+  onOpenChange,
+}: {
+  open: boolean;
+  onOpenChange: (v: boolean) => void;
+}) {
+  const [step, setStep] = useState<Step>("upload");
   const [objectPath, setObjectPath] = useState<string | null>(null);
+  const [originalObjectPath, setOriginalObjectPath] = useState<string | null>(null);
   const [attributes, setAttributes] = useState<ExtractedAttributes | null>(null);
-  
+  const [stepLabel, setStepLabel] = useState("");
+
   const { uploadFile, isUploading } = useUpload();
+  const processMutation = useProcessWardrobeImage();
   const extractMutation = useExtractClothingAttributes();
   const createMutation = useCreateWardrobeItem();
   const qc = useQueryClient();
@@ -22,7 +42,9 @@ export default function AddItemDrawer({ open, onOpenChange }: { open: boolean; o
   const reset = () => {
     setStep("upload");
     setObjectPath(null);
+    setOriginalObjectPath(null);
     setAttributes(null);
+    setStepLabel("");
   };
 
   const handleOpenChange = (v: boolean) => {
@@ -35,38 +57,58 @@ export default function AddItemDrawer({ open, onOpenChange }: { open: boolean; o
     if (!file) return;
 
     try {
-      // 1. Upload file
-      const path = await uploadFile(file);
-      setObjectPath(path);
-      setStep("analyzing");
+      // Step 1: Upload to GCS
+      const uploadedPath = await uploadFile(file);
+      setOriginalObjectPath(uploadedPath);
 
-      // 2. Extract attributes
-      // Assuming path is like `/objects/...`, the API expects a public URL or object path
+      // Step 2: Background removal
+      setStep("processing");
+      setStepLabel("Removing background...");
+      let processedPath = uploadedPath;
+      try {
+        const result = await processMutation.mutateAsync({
+          data: { objectPath: uploadedPath },
+        });
+        processedPath = result.processedObjectPath;
+      } catch (err) {
+        // Background removal failed — continue with original image
+        console.warn("Background removal failed, using original image:", err);
+        processedPath = uploadedPath;
+      }
+      setObjectPath(processedPath);
+
+      // Step 3: AI attribute extraction
+      setStep("analyzing");
+      setStepLabel("Analyzing garment...");
       const result = await extractMutation.mutateAsync({
-        data: { imageUrl: path }
+        data: { imageUrl: processedPath },
       });
-      
+
       setAttributes(result);
       setStep("review");
     } catch (err) {
-      console.error(err);
-      setStep("upload"); // fallback
+      console.error("Add item flow failed:", err);
+      reset();
     }
   };
 
   const handleSave = async () => {
     if (!objectPath || !attributes || !attributes.category) return;
-    
+
     await createMutation.mutateAsync({
       data: {
         imageUrl: objectPath,
-        category: attributes.category as any,
-        colors: attributes.colors,
+        originalImageUrl: originalObjectPath ?? undefined,
+        category: attributes.category as WardrobeItemInputCategory,
+        colors: attributes.colors?.filter(Boolean),
         silhouette: attributes.silhouette,
+        sleeveLength: attributes.sleeveLength,
+        neckline: attributes.neckline,
         material: attributes.material,
-        seasons: attributes.seasons,
-        styleDescriptors: attributes.styleDescriptors
-      }
+        seasons: attributes.seasons?.filter(Boolean),
+        warmthLevel: attributes.warmthLevel,
+        styleDescriptors: attributes.styleDescriptors?.filter(Boolean),
+      },
     });
 
     qc.invalidateQueries({ queryKey: getListWardrobeItemsQueryKey() });
@@ -74,19 +116,29 @@ export default function AddItemDrawer({ open, onOpenChange }: { open: boolean; o
     handleOpenChange(false);
   };
 
+  const toggleSeason = (season: string) => {
+    if (!attributes) return;
+    const current = attributes.seasons ?? [];
+    const next = current.includes(season)
+      ? current.filter((s) => s !== season)
+      : [...current, season];
+    setAttributes({ ...attributes, seasons: next });
+  };
+
   return (
     <Dialog open={open} onOpenChange={handleOpenChange}>
-      <DialogContent className="sm:max-w-[500px] p-0 gap-0 bg-background border-border rounded-none shadow-xl overflow-hidden">
-        <DialogHeader className="p-6 border-b border-border bg-card">
+      <DialogContent className="sm:max-w-[540px] p-0 gap-0 bg-background border-border rounded-none shadow-xl overflow-hidden max-h-[90vh] flex flex-col">
+        <DialogHeader className="p-6 border-b border-border bg-card shrink-0">
           <DialogTitle className="font-serif text-2xl font-normal">Add a piece</DialogTitle>
         </DialogHeader>
 
-        <div className="p-6">
+        <div className="p-6 overflow-y-auto flex-1">
+          {/* ── Upload ── */}
           {step === "upload" && (
             <div className="flex flex-col items-center justify-center py-12 border-2 border-dashed border-border bg-card hover:bg-secondary/50 transition-colors cursor-pointer relative">
-              <input 
-                type="file" 
-                className="absolute inset-0 opacity-0 cursor-pointer" 
+              <input
+                type="file"
+                className="absolute inset-0 opacity-0 cursor-pointer"
                 accept="image/*"
                 onChange={onFileSelect}
                 disabled={isUploading}
@@ -102,54 +154,233 @@ export default function AddItemDrawer({ open, onOpenChange }: { open: boolean; o
             </div>
           )}
 
-          {step === "analyzing" && (
+          {/* ── Processing (bg removal) ── */}
+          {step === "processing" && (
             <div className="flex flex-col items-center justify-center py-20 space-y-6">
               <div className="relative w-24 h-24 flex items-center justify-center">
-                <div className="absolute inset-0 border-t-2 border-foreground rounded-full animate-spin"></div>
-                <Sparkles className="w-8 h-8 text-foreground animate-pulse" />
+                <div className="absolute inset-0 border-t-2 border-foreground rounded-full animate-spin" />
+                <Scissors className="w-8 h-8 text-foreground" />
               </div>
-              <p className="font-medium text-foreground animate-pulse">Analyzing garment...</p>
+              <div className="text-center">
+                <p className="font-medium text-foreground">{stepLabel}</p>
+                <p className="text-sm text-muted-foreground mt-1">Isolating the garment</p>
+              </div>
             </div>
           )}
 
+          {/* ── Analyzing (AI extraction) ── */}
+          {step === "analyzing" && (
+            <div className="flex flex-col items-center justify-center py-20 space-y-6">
+              <div className="relative w-24 h-24 flex items-center justify-center">
+                <div className="absolute inset-0 border-t-2 border-foreground rounded-full animate-spin" />
+                <Sparkles className="w-8 h-8 text-foreground animate-pulse" />
+              </div>
+              <div className="text-center">
+                <p className="font-medium text-foreground">{stepLabel}</p>
+                <p className="text-sm text-muted-foreground mt-1">Identifying style, colour & fit</p>
+              </div>
+            </div>
+          )}
+
+          {/* ── Review ── */}
           {step === "review" && attributes && objectPath && (
             <div className="space-y-6 animate-in slide-in-from-right-4">
-              <div className="flex gap-6">
-                <div className="w-32 aspect-[3/4] bg-secondary border border-border shrink-0">
-                   <img src={`/api/storage/objects/${objectPath}`} className="w-full h-full object-cover" alt="Uploaded piece" />
+              {/* Image preview */}
+              <div className="flex gap-5">
+                <div className="w-28 aspect-[3/4] bg-secondary border border-border shrink-0 overflow-hidden">
+                  <img
+                    src={`/api/storage/objects/${objectPath}`}
+                    className="w-full h-full object-cover"
+                    alt="Uploaded piece"
+                  />
                 </div>
-                <div className="space-y-4 flex-1">
-                  <div className="space-y-2">
-                    <Label className="text-xs uppercase tracking-wider text-muted-foreground">Category</Label>
-                    <Input 
-                      className="rounded-none border-border h-9" 
-                      value={attributes.category || ""} 
-                      onChange={(e) => setAttributes({...attributes, category: e.target.value as any})}
+
+                <div className="space-y-3 flex-1 min-w-0">
+                  {/* Category */}
+                  <div className="space-y-1.5">
+                    <Label className="text-[10px] uppercase tracking-wider text-muted-foreground">
+                      Category
+                    </Label>
+                    <select
+                      className="w-full h-9 px-3 bg-card border border-border text-sm text-foreground rounded-none focus:outline-none focus:ring-1 focus:ring-foreground"
+                      value={attributes.category ?? ""}
+                      onChange={(e) =>
+                        setAttributes({ ...attributes, category: e.target.value as any })
+                      }
+                    >
+                      <option value="">Select category</option>
+                      {Object.values(WardrobeItemInputCategory).map((v) => (
+                        <option key={v} value={v}>
+                          {v.replace("_", " ")}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+
+                  {/* Colors */}
+                  <div className="space-y-1.5">
+                    <Label className="text-[10px] uppercase tracking-wider text-muted-foreground">
+                      Colors
+                    </Label>
+                    <Input
+                      className="rounded-none border-border h-9 text-sm"
+                      placeholder="e.g. navy blue, white"
+                      value={attributes.colors?.join(", ") ?? ""}
+                      onChange={(e) =>
+                        setAttributes({
+                          ...attributes,
+                          colors: e.target.value.split(",").map((s) => s.trim()).filter(Boolean),
+                        })
+                      }
                     />
                   </div>
-                  <div className="space-y-2">
-                    <Label className="text-xs uppercase tracking-wider text-muted-foreground">Colors</Label>
-                    <Input 
-                      className="rounded-none border-border h-9" 
-                      value={attributes.colors?.join(", ") || ""} 
-                      onChange={(e) => setAttributes({...attributes, colors: e.target.value.split(",").map(s => s.trim())})}
-                    />
-                  </div>
-                  <div className="space-y-2">
-                    <Label className="text-xs uppercase tracking-wider text-muted-foreground">Style</Label>
-                    <Input 
-                      className="rounded-none border-border h-9" 
-                      value={attributes.styleDescriptors?.join(", ") || ""} 
-                      onChange={(e) => setAttributes({...attributes, styleDescriptors: e.target.value.split(",").map(s => s.trim())})}
+
+                  {/* Material */}
+                  <div className="space-y-1.5">
+                    <Label className="text-[10px] uppercase tracking-wider text-muted-foreground">
+                      Material
+                    </Label>
+                    <Input
+                      className="rounded-none border-border h-9 text-sm"
+                      placeholder="e.g. cotton, linen, denim"
+                      value={attributes.material ?? ""}
+                      onChange={(e) =>
+                        setAttributes({ ...attributes, material: e.target.value || null })
+                      }
                     />
                   </div>
                 </div>
               </div>
-              
-              <div className="flex justify-end pt-4 border-t border-border">
-                <Button 
+
+              {/* Second row of fields */}
+              <div className="grid grid-cols-2 gap-4">
+                <div className="space-y-1.5">
+                  <Label className="text-[10px] uppercase tracking-wider text-muted-foreground">
+                    Silhouette / Fit
+                  </Label>
+                  <Input
+                    className="rounded-none border-border h-9 text-sm"
+                    placeholder="e.g. slim fit, oversized"
+                    value={attributes.silhouette ?? ""}
+                    onChange={(e) =>
+                      setAttributes({ ...attributes, silhouette: e.target.value || null })
+                    }
+                  />
+                </div>
+
+                <div className="space-y-1.5">
+                  <Label className="text-[10px] uppercase tracking-wider text-muted-foreground">
+                    Sleeve Length
+                  </Label>
+                  <Input
+                    className="rounded-none border-border h-9 text-sm"
+                    placeholder="e.g. short sleeve"
+                    value={attributes.sleeveLength ?? ""}
+                    onChange={(e) =>
+                      setAttributes({ ...attributes, sleeveLength: e.target.value || null })
+                    }
+                  />
+                </div>
+
+                <div className="space-y-1.5">
+                  <Label className="text-[10px] uppercase tracking-wider text-muted-foreground">
+                    Neckline
+                  </Label>
+                  <Input
+                    className="rounded-none border-border h-9 text-sm"
+                    placeholder="e.g. crew neck, v-neck"
+                    value={attributes.neckline ?? ""}
+                    onChange={(e) =>
+                      setAttributes({ ...attributes, neckline: e.target.value || null })
+                    }
+                  />
+                </div>
+
+                <div className="space-y-1.5">
+                  <Label className="text-[10px] uppercase tracking-wider text-muted-foreground">
+                    Warmth (1–5)
+                  </Label>
+                  <div className="flex gap-1">
+                    {[1, 2, 3, 4, 5].map((n) => (
+                      <button
+                        key={n}
+                        type="button"
+                        onClick={() =>
+                          setAttributes({
+                            ...attributes,
+                            warmthLevel: attributes.warmthLevel === n ? null : n,
+                          })
+                        }
+                        className={`flex-1 h-9 text-sm border transition-colors ${
+                          attributes.warmthLevel === n
+                            ? "bg-foreground text-background border-foreground"
+                            : "bg-card border-border text-muted-foreground hover:border-foreground"
+                        }`}
+                        title={WARMTH_LABELS[n]}
+                      >
+                        {n}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              </div>
+
+              {/* Seasons */}
+              <div className="space-y-2">
+                <Label className="text-[10px] uppercase tracking-wider text-muted-foreground">
+                  Seasons
+                </Label>
+                <div className="flex gap-2">
+                  {SEASON_OPTIONS.map((s) => (
+                    <button
+                      key={s}
+                      type="button"
+                      onClick={() => toggleSeason(s)}
+                      className={`flex-1 py-2 text-xs uppercase tracking-wider border transition-colors ${
+                        attributes.seasons?.includes(s)
+                          ? "bg-foreground text-background border-foreground"
+                          : "bg-card border-border text-muted-foreground hover:border-foreground"
+                      }`}
+                    >
+                      {s}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              {/* Style descriptors */}
+              <div className="space-y-1.5">
+                <Label className="text-[10px] uppercase tracking-wider text-muted-foreground">
+                  Style Tags
+                </Label>
+                <Input
+                  className="rounded-none border-border h-9 text-sm"
+                  placeholder="e.g. casual, minimal, preppy"
+                  value={attributes.styleDescriptors?.join(", ") ?? ""}
+                  onChange={(e) =>
+                    setAttributes({
+                      ...attributes,
+                      styleDescriptors: e.target.value
+                        .split(",")
+                        .map((s) => s.trim())
+                        .filter(Boolean),
+                    })
+                  }
+                />
+              </div>
+
+              {/* Actions */}
+              <div className="flex justify-end gap-3 pt-4 border-t border-border">
+                <Button
+                  variant="outline"
+                  onClick={() => handleOpenChange(false)}
+                  className="rounded-none border-border"
+                >
+                  Cancel
+                </Button>
+                <Button
                   onClick={handleSave}
-                  disabled={createMutation.isPending}
+                  disabled={createMutation.isPending || !attributes.category}
                   className="rounded-none bg-foreground text-background hover:bg-foreground/90 px-8"
                 >
                   {createMutation.isPending ? "Saving..." : "Add to Wardrobe"}

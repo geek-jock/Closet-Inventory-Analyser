@@ -221,6 +221,19 @@ export const GetWardrobeInsightsResponse = zod.object({
 
 
 /**
+ * @summary Remove background from a wardrobe item image using AI
+ */
+export const ProcessWardrobeImageBody = zod.object({
+  "objectPath": zod.string().describe('Entity ID of the uploaded image to process')
+})
+
+export const ProcessWardrobeImageResponse = zod.object({
+  "processedObjectPath": zod.string().describe('Entity ID of the background-removed image'),
+  "originalObjectPath": zod.string().describe('Entity ID of the original uploaded image')
+})
+
+
+/**
  * @summary Use AI to extract clothing attributes from an uploaded image
  */
 export const ExtractClothingAttributesBody = zod.object({

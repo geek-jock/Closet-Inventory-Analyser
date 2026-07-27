@@ -143,7 +143,7 @@ export default function WardrobePage() {
             <div key={item.id} className="group cursor-pointer" onClick={() => setSelectedItem(item)}>
               <div className="aspect-[3/4] bg-secondary relative overflow-hidden mb-3 border border-border">
                 <img 
-                  src={`/api/storage${item.imageUrl}`} 
+                  src={`/api/storage/objects/${item.imageUrl}`} 
                   alt="Clothing item" 
                   className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-700 ease-out" 
                 />

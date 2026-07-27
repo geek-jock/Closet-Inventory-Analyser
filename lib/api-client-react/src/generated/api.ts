@@ -39,6 +39,8 @@ import type {
   PinterestAnalysisInput,
   PinterestAnalysisResult,
   PinterestReference,
+  ProcessImageInput,
+  ProcessImageResult,
   RecommendationHistory,
   SavedOutfit,
   SavedOutfitInput,
@@ -466,6 +468,77 @@ export function useGetWardrobeInsights<TData = Awaited<ReturnType<typeof getWard
 
 
 
+
+export const getProcessWardrobeImageUrl = () => {
+
+
+
+
+  return `/api/wardrobe/process-image`
+}
+
+/**
+ * @summary Remove background from a wardrobe item image using AI
+ */
+export const processWardrobeImage = async (processImageInput: ProcessImageInput, options?: RequestInit): Promise<ProcessImageResult> => {
+
+  return customFetch<ProcessImageResult>(getProcessWardrobeImageUrl(),
+  {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...options?.headers },
+    body: JSON.stringify(processImageInput)
+  }
+);}
+
+
+
+
+
+export const getProcessWardrobeImageMutationOptions = <TError = ErrorType<ErrorEnvelope>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof processWardrobeImage>>, TError,{data: BodyType<ProcessImageInput>}, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof processWardrobeImage>>, TError,{data: BodyType<ProcessImageInput>}, TContext> => {
+
+const mutationKey = ['processWardrobeImage'];
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof processWardrobeImage>>, {data: BodyType<ProcessImageInput>}> = (props) => {
+          const {data} = props ?? {};
+
+          return  processWardrobeImage(data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type ProcessWardrobeImageMutationResult = NonNullable<Awaited<ReturnType<typeof processWardrobeImage>>>
+    export type ProcessWardrobeImageMutationBody = BodyType<ProcessImageInput>
+    export type ProcessWardrobeImageMutationError = ErrorType<ErrorEnvelope>
+
+    /**
+ * @summary Remove background from a wardrobe item image using AI
+ */
+export const useProcessWardrobeImage = <TError = ErrorType<ErrorEnvelope>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof processWardrobeImage>>, TError,{data: BodyType<ProcessImageInput>}, TContext>, request?: SecondParameter<typeof customFetch>}
+ ): UseMutationResult<
+        Awaited<ReturnType<typeof processWardrobeImage>>,
+        TError,
+        {data: BodyType<ProcessImageInput>},
+        TContext
+      > => {
+      return useMutation(getProcessWardrobeImageMutationOptions(options));
+    }
 
 export const getExtractClothingAttributesUrl = () => {
 

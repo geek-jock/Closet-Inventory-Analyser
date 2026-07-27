@@ -111,6 +111,32 @@ export class ObjectStorageService {
     return new Response(webStream, { headers });
   }
 
+  /**
+   * Upload a Buffer directly to GCS (server-side), set ACL ownership, and return the entity ID.
+   * Use for server-generated content (e.g. background-removed images).
+   */
+  async uploadObjectBuffer(
+    buffer: Buffer,
+    contentType: string,
+    userId: string,
+    subdir: string = 'processed',
+  ): Promise<string> {
+    const privateObjectDir = this.getPrivateObjectDir();
+    const objectId = randomUUID();
+    const entityId = `${subdir}/${objectId}`;
+    const dir = privateObjectDir.endsWith('/') ? privateObjectDir : `${privateObjectDir}/`;
+    const fullPath = `${dir}${entityId}`;
+
+    const { bucketName, objectName } = parseObjectPath(fullPath);
+    const bucket = objectStorageClient.bucket(bucketName);
+    const file = bucket.file(objectName);
+
+    await file.save(buffer, { contentType });
+    await setObjectAclPolicy(file, { owner: userId, visibility: 'private' });
+
+    return entityId;
+  }
+
   async getObjectEntityUploadURL(): Promise<string> {
     const privateObjectDir = this.getPrivateObjectDir();
     if (!privateObjectDir) {

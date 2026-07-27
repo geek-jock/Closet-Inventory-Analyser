@@ -364,6 +364,18 @@ export interface PinterestReference {
   createdAt: string;
 }
 
+export interface ProcessImageInput {
+  /** Entity ID of the uploaded image to process */
+  objectPath: string;
+}
+
+export interface ProcessImageResult {
+  /** Entity ID of the background-removed image */
+  processedObjectPath: string;
+  /** Entity ID of the original uploaded image */
+  originalObjectPath: string;
+}
+
 export interface PinterestAnalysisInput {
   /** Object storage path of the uploaded Pinterest image */
   imageObjectPath: string;

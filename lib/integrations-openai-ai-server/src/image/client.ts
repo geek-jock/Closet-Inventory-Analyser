@@ -1,4 +1,5 @@
 import fs from "node:fs";
+import { Readable } from "node:stream";
 import OpenAI, { toFile } from "openai";
 import { Buffer } from "node:buffer";
 
@@ -59,4 +60,33 @@ export async function editImages(
   }
 
   return imageBytes;
+}
+
+/**
+ * Remove the background from a clothing image using OpenAI gpt-image-1.
+ * Returns a PNG buffer with transparent background.
+ */
+export async function removeImageBackground(
+  imageBuffer: Buffer,
+  contentType: string = "image/jpeg",
+): Promise<Buffer> {
+  const ext = contentType.split("/")[1] ?? "jpg";
+  const imageFile = await toFile(
+    Readable.from(imageBuffer),
+    `image.${ext}`,
+    { type: contentType },
+  );
+
+  const response = await openai.images.edit({
+    model: "gpt-image-1",
+    image: imageFile as Parameters<typeof openai.images.edit>[0]["image"],
+    prompt:
+      "Remove the background from this clothing image. " +
+      "Keep only the garment perfectly isolated on a transparent background. " +
+      "Do not alter the clothing item itself.",
+  });
+
+  const base64 = response.data?.[0]?.b64_json ?? "";
+  if (!base64) throw new Error("No image data returned from background removal");
+  return Buffer.from(base64, "base64");
 }
