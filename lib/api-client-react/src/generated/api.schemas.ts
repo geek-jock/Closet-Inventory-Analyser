@@ -140,7 +140,7 @@ export interface WardrobeItemUpdate {
 }
 
 export interface AttributeExtractionInput {
-  /** Public-accessible URL or object storage path of the clothing image */
+  /** Entity ID of the uploaded clothing image (returned by confirm-upload) */
   imageUrl: string;
 }
 
@@ -388,6 +388,27 @@ export interface PinterestAnalysisResult {
   /** Descriptions of clothing needed to complete the recreation */
   missingPieces: string[];
   explanation: string;
+}
+
+export interface UserPreferences {
+  userId: string;
+  stylePersonality: string[];
+  occasions: string[];
+  preferredColors: string[];
+  avoidColors: string[];
+  /** @nullable */
+  fitNotes?: string | null;
+  /** @nullable */
+  updatedAt?: string | null;
+}
+
+export interface UserPreferencesInput {
+  stylePersonality?: string[];
+  occasions?: string[];
+  preferredColors?: string[];
+  avoidColors?: string[];
+  /** @nullable */
+  fitNotes?: string | null;
 }
 
 export interface UploadUrlRequest {

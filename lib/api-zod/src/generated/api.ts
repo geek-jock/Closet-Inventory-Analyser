@@ -237,7 +237,7 @@ export const ProcessWardrobeImageResponse = zod.object({
  * @summary Use AI to extract clothing attributes from an uploaded image
  */
 export const ExtractClothingAttributesBody = zod.object({
-  "imageUrl": zod.string().describe('Public-accessible URL or object storage path of the clothing image')
+  "imageUrl": zod.string().describe('Entity ID of the uploaded clothing image (returned by confirm-upload)')
 })
 
 export const ExtractClothingAttributesResponse = zod.object({
@@ -855,6 +855,42 @@ export const DeletePinterestReferenceParams = zod.object({
 })
 
 export const DeletePinterestReferenceResponse = zod.void()
+
+
+/**
+ * @summary Get the current user's style preferences
+ */
+export const GetUserPreferencesResponse = zod.object({
+  "userId": zod.string(),
+  "stylePersonality": zod.array(zod.string()),
+  "occasions": zod.array(zod.string()),
+  "preferredColors": zod.array(zod.string()),
+  "avoidColors": zod.array(zod.string()),
+  "fitNotes": zod.string().nullish(),
+  "updatedAt": zod.coerce.date().nullish()
+})
+
+
+/**
+ * @summary Create or update the current user's style preferences
+ */
+export const UpdateUserPreferencesBody = zod.object({
+  "stylePersonality": zod.array(zod.string()).optional(),
+  "occasions": zod.array(zod.string()).optional(),
+  "preferredColors": zod.array(zod.string()).optional(),
+  "avoidColors": zod.array(zod.string()).optional(),
+  "fitNotes": zod.string().nullish()
+})
+
+export const UpdateUserPreferencesResponse = zod.object({
+  "userId": zod.string(),
+  "stylePersonality": zod.array(zod.string()),
+  "occasions": zod.array(zod.string()),
+  "preferredColors": zod.array(zod.string()),
+  "avoidColors": zod.array(zod.string()),
+  "fitNotes": zod.string().nullish(),
+  "updatedAt": zod.coerce.date().nullish()
+})
 
 
 /**

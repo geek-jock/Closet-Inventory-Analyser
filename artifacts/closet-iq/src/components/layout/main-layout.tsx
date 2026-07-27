@@ -1,6 +1,8 @@
+import { useState } from "react";
 import { Link, useLocation } from "wouter";
-import { Sparkles, Shirt, Image as ImageIcon, Bookmark, LogOut } from "lucide-react";
-import { useClerk, useUser } from "@clerk/react";
+import { Sparkles, Shirt, Image as ImageIcon, Bookmark } from "lucide-react";
+import { useUser } from "@clerk/react";
+import { UserProfileSheet } from "@/components/user-profile-sheet";
 
 interface MainLayoutProps {
   children: React.ReactNode;
@@ -8,8 +10,8 @@ interface MainLayoutProps {
 
 export default function MainLayout({ children }: MainLayoutProps) {
   const [location] = useLocation();
-  const { signOut } = useClerk();
   const { user } = useUser();
+  const [profileOpen, setProfileOpen] = useState(false);
 
   const navItems = [
     { href: "/today", label: "Today", icon: Sparkles },
@@ -18,6 +20,21 @@ export default function MainLayout({ children }: MainLayoutProps) {
     { href: "/saved", label: "Saved", icon: Bookmark },
   ];
 
+  const Avatar = ({ size = "md" }: { size?: "sm" | "md" }) => {
+    const cls = size === "sm" ? "w-8 h-8 text-sm" : "w-9 h-9 text-base";
+    return (
+      <div className={`${cls} rounded-full bg-secondary overflow-hidden shrink-0 cursor-pointer ring-1 ring-transparent hover:ring-foreground/30 transition-all`}>
+        {user?.imageUrl ? (
+          <img src={user.imageUrl} alt="Profile" className="w-full h-full object-cover" />
+        ) : (
+          <div className="w-full h-full flex items-center justify-center font-serif text-muted-foreground">
+            {user?.firstName?.charAt(0) ?? "U"}
+          </div>
+        )}
+      </div>
+    );
+  };
+
   return (
     <div className="flex min-h-[100dvh] w-full bg-background flex-col md:flex-row">
       {/* Desktop Sidebar */}
@@ -25,14 +42,14 @@ export default function MainLayout({ children }: MainLayoutProps) {
         <div className="p-6 flex items-center gap-3">
           <img src="/logo.svg" alt="ClosetIQ Logo" className="h-8" />
         </div>
-        
+
         <nav className="flex-1 px-4 space-y-2 mt-4">
           {navItems.map((item) => {
             const Icon = item.icon;
             const isActive = location === item.href;
             return (
-              <Link 
-                key={item.href} 
+              <Link
+                key={item.href}
                 href={item.href}
                 className={`flex items-center gap-3 px-4 py-3 transition-colors ${isActive ? "bg-secondary text-foreground font-medium" : "text-muted-foreground hover:bg-secondary/50 hover:text-foreground"}`}
               >
@@ -42,44 +59,34 @@ export default function MainLayout({ children }: MainLayoutProps) {
             );
           })}
         </nav>
-        
+
+        {/* User row */}
         <div className="p-4 border-t border-border">
-          <div className="flex items-center gap-3 px-4 py-3 text-sm">
-            <div className="w-8 h-8 rounded-full bg-secondary flex items-center justify-center overflow-hidden shrink-0">
-              {user?.imageUrl ? (
-                <img src={user.imageUrl} alt="Profile" className="w-full h-full object-cover" />
-              ) : (
-                <span className="font-serif text-muted-foreground">{user?.firstName?.charAt(0) || 'U'}</span>
-              )}
+          <button
+            onClick={() => setProfileOpen(true)}
+            className="w-full flex items-center gap-3 px-4 py-3 text-sm rounded-none hover:bg-secondary/50 transition-colors group"
+          >
+            <Avatar size="sm" />
+            <div className="flex-1 truncate text-left">
+              <p className="font-medium text-foreground truncate">
+                {user?.firstName || "User"}
+              </p>
+              <p className="text-[10px] text-muted-foreground truncate">
+                Preferences & account
+              </p>
             </div>
-            <div className="flex-1 truncate text-foreground font-medium">
-              {user?.firstName || 'User'}
-            </div>
-            <button 
-              onClick={() => signOut({ redirectUrl: "/" })}
-              className="text-muted-foreground hover:text-foreground transition-colors p-2 -mr-2"
-              title="Sign Out"
-            >
-              <LogOut className="w-4 h-4" />
-            </button>
-          </div>
+          </button>
         </div>
       </aside>
 
-      {/* Main Content Area */}
+      {/* Main Content */}
       <main className="flex-1 flex flex-col min-h-0 overflow-y-auto overflow-x-hidden pb-[70px] md:pb-0">
         {/* Mobile Header */}
         <header className="md:hidden flex items-center justify-between p-4 border-b border-border bg-card sticky top-0 z-10">
           <img src="/logo.svg" alt="ClosetIQ Logo" className="h-6" />
-          <div className="w-8 h-8 rounded-full bg-secondary overflow-hidden" onClick={() => signOut({ redirectUrl: "/" })}>
-             {user?.imageUrl ? (
-                <img src={user.imageUrl} alt="Profile" className="w-full h-full object-cover" />
-              ) : (
-                <div className="w-full h-full flex items-center justify-center font-serif text-muted-foreground">
-                  {user?.firstName?.charAt(0) || 'U'}
-                </div>
-              )}
-          </div>
+          <button onClick={() => setProfileOpen(true)}>
+            <Avatar size="sm" />
+          </button>
         </header>
 
         <div className="flex-1 w-full max-w-5xl mx-auto p-4 md:p-8">
@@ -93,8 +100,8 @@ export default function MainLayout({ children }: MainLayoutProps) {
           const Icon = item.icon;
           const isActive = location === item.href;
           return (
-            <Link 
-              key={item.href} 
+            <Link
+              key={item.href}
               href={item.href}
               className={`flex flex-col items-center justify-center w-full h-full space-y-1 ${isActive ? "text-foreground" : "text-muted-foreground hover:text-foreground"}`}
             >
@@ -104,6 +111,9 @@ export default function MainLayout({ children }: MainLayoutProps) {
           );
         })}
       </nav>
+
+      {/* Profile sheet */}
+      <UserProfileSheet open={profileOpen} onOpenChange={setProfileOpen} />
     </div>
   );
 }

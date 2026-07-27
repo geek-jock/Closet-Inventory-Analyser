@@ -22,6 +22,8 @@ tags:
     description: Pinterest inspiration analysis
   - name: storage
     description: Object storage upload and serving
+  - name: preferences
+    description: User style preferences
 paths:
   /healthz:
     get:
@@ -625,6 +627,37 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ErrorEnvelope"
+
+  # ── Preferences ──────────────────────────────────────────────────────────
+  /preferences:
+    get:
+      operationId: getUserPreferences
+      tags: [preferences]
+      summary: Get the current user's style preferences
+      responses:
+        "200":
+          description: User preferences
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/UserPreferences"
+    put:
+      operationId: updateUserPreferences
+      tags: [preferences]
+      summary: Create or update the current user's style preferences
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UserPreferencesInput"
+      responses:
+        "200":
+          description: Updated preferences
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/UserPreferences"
 
   # ── Storage ───────────────────────────────────────────────────────────────
   /storage/uploads/request-url:
@@ -1287,6 +1320,57 @@ components:
           description: Descriptions of clothing needed to complete the recreation
         explanation:
           type: string
+
+    # ── Preferences ──────────────────────────────────────────────────────────
+    UserPreferences:
+      type: object
+      required: [userId, stylePersonality, occasions, preferredColors, avoidColors]
+      properties:
+        userId:
+          type: string
+        stylePersonality:
+          type: array
+          items:
+            type: string
+        occasions:
+          type: array
+          items:
+            type: string
+        preferredColors:
+          type: array
+          items:
+            type: string
+        avoidColors:
+          type: array
+          items:
+            type: string
+        fitNotes:
+          type: ["string", "null"]
+        updatedAt:
+          type: ["string", "null"]
+          format: date-time
+
+    UserPreferencesInput:
+      type: object
+      properties:
+        stylePersonality:
+          type: array
+          items:
+            type: string
+        occasions:
+          type: array
+          items:
+            type: string
+        preferredColors:
+          type: array
+          items:
+            type: string
+        avoidColors:
+          type: array
+          items:
+            type: string
+        fitNotes:
+          type: ["string", "null"]
 
     # ── Storage ───────────────────────────────────────────────────────────────
     UploadUrlRequest:
