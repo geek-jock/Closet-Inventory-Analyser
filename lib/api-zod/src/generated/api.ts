@@ -234,6 +234,46 @@ export const ProcessWardrobeImageResponse = zod.object({
 
 
 /**
+ * Uses GPT-4o to interpret a free-text query and return matching wardrobe items ranked by relevance.
+ * @summary Search wardrobe items using natural language and AI ranking
+ */
+
+
+
+export const SemanticSearchWardrobeBody = zod.object({
+  "query": zod.string().min(1).describe('Free-text natural language search query (e.g. \"something effortless for brunch\")')
+})
+
+export const semanticSearchWardrobeResponseItemsItemColorsDefault = [];
+export const semanticSearchWardrobeResponseItemsItemSeasonsDefault = [];
+export const semanticSearchWardrobeResponseItemsItemStyleDescriptorsDefault = [];
+export const semanticSearchWardrobeResponseItemsItemWornCountDefault = 0;
+
+export const SemanticSearchWardrobeResponse = zod.object({
+  "items": zod.array(zod.object({
+  "id": zod.number(),
+  "userId": zod.string(),
+  "imageUrl": zod.string().describe('Object storage path for the (background-removed) image'),
+  "originalImageUrl": zod.string().nullish().describe('Object storage path for the original uploaded image'),
+  "category": zod.enum(['tops', 'bottoms', 'dresses', 'gym_wear', 'swimwear', 'shoes', 'outerwear', 'accessories']),
+  "colors": zod.array(zod.string()).default(semanticSearchWardrobeResponseItemsItemColorsDefault),
+  "silhouette": zod.string().nullish(),
+  "sleeveLength": zod.string().nullish(),
+  "neckline": zod.string().nullish(),
+  "material": zod.string().nullish(),
+  "seasons": zod.array(zod.string()).default(semanticSearchWardrobeResponseItemsItemSeasonsDefault),
+  "warmthLevel": zod.number().nullish().describe('1 (light) to 5 (heavy)'),
+  "styleDescriptors": zod.array(zod.string()).default(semanticSearchWardrobeResponseItemsItemStyleDescriptorsDefault),
+  "lastWornAt": zod.coerce.date().nullish(),
+  "wornCount": zod.number().default(semanticSearchWardrobeResponseItemsItemWornCountDefault),
+  "createdAt": zod.coerce.date(),
+  "updatedAt": zod.coerce.date()
+})),
+  "total": zod.number()
+})
+
+
+/**
  * @summary Use AI to extract clothing attributes from an uploaded image
  */
 export const ExtractClothingAttributesBody = zod.object({

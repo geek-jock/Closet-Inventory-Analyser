@@ -188,6 +188,38 @@ paths:
               schema:
                 $ref: "#/components/schemas/ErrorEnvelope"
 
+  /wardrobe/search:
+    post:
+      operationId: semanticSearchWardrobe
+      tags: [wardrobe]
+      summary: Search wardrobe items using natural language and AI ranking
+      description: Uses GPT-4o to interpret a free-text query and return matching wardrobe items ranked by relevance.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/WardrobeSearchInput"
+      responses:
+        "200":
+          description: Ranked wardrobe items matching the query
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/WardrobeItemListResponse"
+        "400":
+          description: Invalid input
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "401":
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+
   /wardrobe/extract-attributes:
     post:
       operationId: extractClothingAttributes
@@ -976,6 +1008,15 @@ components:
         lastWornAt:
           type: ["string", "null"]
           format: date-time
+
+    WardrobeSearchInput:
+      type: object
+      required: [query]
+      properties:
+        query:
+          type: string
+          minLength: 1
+          description: Free-text natural language search query (e.g. "something effortless for brunch")
 
     AttributeExtractionInput:
       type: object

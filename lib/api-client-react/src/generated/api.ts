@@ -54,6 +54,7 @@ import type {
   WardrobeItemInput,
   WardrobeItemListResponse,
   WardrobeItemUpdate,
+  WardrobeSearchInput,
   WardrobeStats
 } from './api.schemas';
 
@@ -540,6 +541,78 @@ export const useProcessWardrobeImage = <TError = ErrorType<ErrorEnvelope>,
         TContext
       > => {
       return useMutation(getProcessWardrobeImageMutationOptions(options));
+    }
+
+export const getSemanticSearchWardrobeUrl = () => {
+
+
+
+
+  return `/api/wardrobe/search`
+}
+
+/**
+ * Uses GPT-4o to interpret a free-text query and return matching wardrobe items ranked by relevance.
+ * @summary Search wardrobe items using natural language and AI ranking
+ */
+export const semanticSearchWardrobe = async (wardrobeSearchInput: WardrobeSearchInput, options?: RequestInit): Promise<WardrobeItemListResponse> => {
+
+  return customFetch<WardrobeItemListResponse>(getSemanticSearchWardrobeUrl(),
+  {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...options?.headers },
+    body: JSON.stringify(wardrobeSearchInput)
+  }
+);}
+
+
+
+
+
+export const getSemanticSearchWardrobeMutationOptions = <TError = ErrorType<ErrorEnvelope>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof semanticSearchWardrobe>>, TError,{data: BodyType<WardrobeSearchInput>}, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof semanticSearchWardrobe>>, TError,{data: BodyType<WardrobeSearchInput>}, TContext> => {
+
+const mutationKey = ['semanticSearchWardrobe'];
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof semanticSearchWardrobe>>, {data: BodyType<WardrobeSearchInput>}> = (props) => {
+          const {data} = props ?? {};
+
+          return  semanticSearchWardrobe(data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type SemanticSearchWardrobeMutationResult = NonNullable<Awaited<ReturnType<typeof semanticSearchWardrobe>>>
+    export type SemanticSearchWardrobeMutationBody = BodyType<WardrobeSearchInput>
+    export type SemanticSearchWardrobeMutationError = ErrorType<ErrorEnvelope>
+
+    /**
+ * @summary Search wardrobe items using natural language and AI ranking
+ */
+export const useSemanticSearchWardrobe = <TError = ErrorType<ErrorEnvelope>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof semanticSearchWardrobe>>, TError,{data: BodyType<WardrobeSearchInput>}, TContext>, request?: SecondParameter<typeof customFetch>}
+ ): UseMutationResult<
+        Awaited<ReturnType<typeof semanticSearchWardrobe>>,
+        TError,
+        {data: BodyType<WardrobeSearchInput>},
+        TContext
+      > => {
+      return useMutation(getSemanticSearchWardrobeMutationOptions(options));
     }
 
 export const getExtractClothingAttributesUrl = () => {

@@ -139,6 +139,14 @@ export interface WardrobeItemUpdate {
   lastWornAt?: string | null;
 }
 
+export interface WardrobeSearchInput {
+  /**
+     * Free-text natural language search query (e.g. "something effortless for brunch")
+     * @minLength 1
+     */
+  query: string;
+}
+
 export interface AttributeExtractionInput {
   /** Entity ID of the uploaded clothing image (returned by confirm-upload) */
   imageUrl: string;

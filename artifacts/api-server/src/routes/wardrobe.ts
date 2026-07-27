@@ -9,6 +9,7 @@ import {
   DeleteWardrobeItemParams,
   ExtractClothingAttributesBody,
   ListWardrobeItemsQueryParams,
+  SemanticSearchWardrobeBody,
 } from "@workspace/api-zod";
 import { requireAuth, getUserId } from "../lib/auth";
 import { ObjectNotFoundError, ObjectStorageService } from "../lib/objectStorage";
@@ -336,6 +337,89 @@ Return only valid JSON. Use null for unknown fields, empty arrays for unknown ar
       warmthLevel: null,
       styleDescriptors: [],
     });
+  }
+});
+
+// ── POST /wardrobe/search ─────────────────────────────────────────────────────
+// Semantic natural-language search using GPT-4o to rank wardrobe items.
+router.post("/wardrobe/search", requireAuth, async (req, res): Promise<void> => {
+  const userId = getUserId(req);
+  const parsed = SemanticSearchWardrobeBody.safeParse(req.body);
+  if (!parsed.success) {
+    res.status(400).json({ error: parsed.error.message });
+    return;
+  }
+
+  const { query } = parsed.data;
+
+  // Fetch all items for this user so GPT can rank them
+  const allItems = await db
+    .select()
+    .from(wardrobeItemsTable)
+    .where(eq(wardrobeItemsTable.userId, userId))
+    .orderBy(wardrobeItemsTable.createdAt);
+
+  if (allItems.length === 0) {
+    res.json({ items: [], total: 0 });
+    return;
+  }
+
+  // Build compact text summaries for each item
+  const summaries = allItems.map((item) => {
+    const parts: string[] = [`ID:${item.id}`, item.category];
+    if (item.colors?.length) parts.push(`colors:${item.colors.join(",")}`);
+    if (item.material) parts.push(`material:${item.material}`);
+    if (item.silhouette) parts.push(`silhouette:${item.silhouette}`);
+    if (item.sleeveLength) parts.push(`sleeves:${item.sleeveLength}`);
+    if (item.neckline) parts.push(`neckline:${item.neckline}`);
+    if (item.seasons?.length) parts.push(`seasons:${item.seasons.join(",")}`);
+    if (item.warmthLevel) parts.push(`warmth:${item.warmthLevel}/5`);
+    if (item.styleDescriptors?.length) parts.push(`style:${item.styleDescriptors.join(",")}`);
+    if (item.wornCount === 0) parts.push("never-worn");
+    return parts.join(" | ");
+  });
+
+  try {
+    const response = await openai.chat.completions.create({
+      model: "gpt-4o",
+      response_format: { type: "json_object" },
+      max_tokens: 500,
+      messages: [
+        {
+          role: "system",
+          content:
+            "You are a personal stylist assistant. Given a user's search query and their wardrobe items, return the IDs of matching items ranked by relevance. Only include items that genuinely match the query. Return a JSON object with a single key 'ids' containing an array of integer item IDs in relevance order (most relevant first). If no items match, return an empty array.",
+        },
+        {
+          role: "user",
+          content: `Search query: "${query}"\n\nWardrobe items:\n${summaries.join("\n")}`,
+        },
+      ],
+    });
+
+    const content = response.choices[0]?.message?.content ?? "{}";
+    let result: { ids?: unknown } = {};
+    try {
+      result = JSON.parse(content) as { ids?: unknown };
+    } catch {
+      // Parse error — fall back to empty results
+    }
+
+    const rankedIds: number[] = Array.isArray(result.ids)
+      ? (result.ids as unknown[]).filter((id): id is number => typeof id === "number")
+      : [];
+
+    // Preserve GPT's ranking order
+    const itemById = new Map(allItems.map((item) => [item.id, item]));
+    const rankedItems = rankedIds
+      .map((id) => itemById.get(id))
+      .filter((item): item is NonNullable<typeof item> => item !== undefined);
+
+    res.json({ items: rankedItems, total: rankedItems.length });
+  } catch (error) {
+    (req as any).log?.error?.({ err: error }, "Semantic search OpenAI call failed");
+    console.error("semantic search error:", error);
+    res.status(500).json({ error: "Semantic search failed" });
   }
 });
 

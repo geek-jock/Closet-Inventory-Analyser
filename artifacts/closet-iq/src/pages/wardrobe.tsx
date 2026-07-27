@@ -1,5 +1,5 @@
-import { useState } from "react";
-import { useListWardrobeItems, useGetWardrobeStats, useGetWardrobeInsights, ListWardrobeItemsCategory, WardrobeItem } from "@workspace/api-client-react";
+import { useState, useEffect, useRef } from "react";
+import { useListWardrobeItems, useGetWardrobeStats, useGetWardrobeInsights, useSemanticSearchWardrobe, ListWardrobeItemsCategory, WardrobeItem, WardrobeItemListResponse } from "@workspace/api-client-react";
 import { Search, Plus, Info, Sparkles, Shirt } from "lucide-react";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
@@ -20,17 +20,56 @@ const CATEGORIES: { label: string; value: ListWardrobeItemsCategory | "all" }[] 
   { label: "Swim", value: "swimwear" },
 ];
 
+// A query is "semantic" if it contains a space or is longer than 18 chars.
+// Simple single-word/color queries still go through fast SQL LIKE matching.
+function isSemanticQuery(q: string): boolean {
+  return q.trim().length > 0 && (q.includes(" ") || q.trim().length > 18);
+}
+
 export default function WardrobePage() {
   const [search, setSearch] = useState("");
   const [category, setCategory] = useState<ListWardrobeItemsCategory | "all">("all");
   const [isAddDrawerOpen, setIsAddDrawerOpen] = useState(false);
-  
   const [selectedItem, setSelectedItem] = useState<WardrobeItem | null>(null);
+  const [semanticResults, setSemanticResults] = useState<WardrobeItemListResponse | null>(null);
+  const debounceTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
-  const { data: itemsData, isLoading: isItemsLoading } = useListWardrobeItems({
-    search: search || undefined,
-    category: category === "all" ? undefined : category,
-  });
+  const semantic = isSemanticQuery(search);
+
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const { data: itemsData, isLoading: isItemsLoading } = useListWardrobeItems(
+    {
+      search: !semantic ? (search || undefined) : undefined,
+      category: category === "all" ? undefined : category,
+    },
+    { query: { enabled: !semantic } as any }
+  );
+
+  const { mutate: runSemanticSearch, isPending: isSemanticPending } = useSemanticSearchWardrobe();
+
+  // Debounce the semantic search so we don't fire on every keystroke
+  useEffect(() => {
+    if (debounceTimer.current) clearTimeout(debounceTimer.current);
+    if (!semantic) {
+      setSemanticResults(null);
+      return;
+    }
+    debounceTimer.current = setTimeout(() => {
+      runSemanticSearch(
+        { data: { query: search.trim() } },
+        {
+          onSuccess: (data) => setSemanticResults(data),
+          onError: () => setSemanticResults({ items: [], total: 0 }),
+        }
+      );
+    }, 600);
+    return () => {
+      if (debounceTimer.current) clearTimeout(debounceTimer.current);
+    };
+  }, [search, semantic]);
+
+  const activeData = semantic ? semanticResults : itemsData;
+  const isLoading = semantic ? isSemanticPending && !semanticResults : isItemsLoading;
 
   const { data: stats } = useGetWardrobeStats();
   const { data: insights } = useGetWardrobeInsights();
@@ -85,11 +124,17 @@ export default function WardrobePage() {
           <div className="relative">
             <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
             <Input 
-              placeholder="Search by color, fabric, or style..." 
+              placeholder={'Search by color, or ask: \u201ceffortless brunch look\u201d\u2026'}
               className="pl-10 rounded-none bg-card border-border h-12 focus-visible:ring-1 focus-visible:ring-foreground"
               value={search}
               onChange={(e) => setSearch(e.target.value)}
             />
+            {semantic && (
+              <div className="absolute right-3 top-1/2 -translate-y-1/2 flex items-center gap-1 text-xs text-muted-foreground">
+                <Sparkles className="w-3 h-3" />
+                <span className="hidden sm:inline">AI search</span>
+              </div>
+            )}
           </div>
           <Tabs value={category} onValueChange={(v) => setCategory(v as any)} className="w-full">
             <TabsList className="w-full justify-start overflow-x-auto h-auto p-0 bg-transparent border-b border-border rounded-none flex-nowrap hide-scrollbar">
@@ -108,7 +153,7 @@ export default function WardrobePage() {
       </div>
 
       {/* Grid */}
-      {isItemsLoading ? (
+      {isLoading ? (
         <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-4 md:gap-6">
           {[1, 2, 3, 4, 5, 6].map(i => (
             <div key={i} className="space-y-3">
@@ -118,7 +163,7 @@ export default function WardrobePage() {
             </div>
           ))}
         </div>
-      ) : itemsData?.items.length === 0 ? (
+      ) : activeData?.items.length === 0 ? (
         <div className="text-center py-24 px-4 border border-dashed border-border">
           <Shirt className="w-12 h-12 text-muted-foreground mx-auto mb-4" strokeWidth={1} />
           <h3 className="text-xl font-serif text-foreground mb-2">No pieces found</h3>
@@ -139,7 +184,7 @@ export default function WardrobePage() {
         </div>
       ) : (
         <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-4 md:gap-6">
-          {itemsData?.items.map(item => (
+          {activeData?.items.map(item => (
             <div key={item.id} className="group cursor-pointer" onClick={() => setSelectedItem(item)}>
               <div className="aspect-[3/4] bg-secondary relative overflow-hidden mb-3 border border-border">
                 <img 
