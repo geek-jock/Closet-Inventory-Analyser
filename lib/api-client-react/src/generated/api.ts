@@ -1718,6 +1718,78 @@ export const useDeletePinterestReference = <TError = ErrorType<ErrorEnvelope>,
       return useMutation(getDeletePinterestReferenceMutationOptions(options));
     }
 
+export const getReprocessWardrobeImageUrl = (id: number,) => {
+
+
+
+
+  return `/api/wardrobe/${id}/reprocess`
+}
+
+/**
+ * Re-runs background removal using the stored originalImageUrl. Updates imageUrl on success.
+ * @summary Retry background removal on an existing wardrobe item
+ */
+export const reprocessWardrobeImage = async (id: number, options?: RequestInit): Promise<WardrobeItem> => {
+
+  return customFetch<WardrobeItem>(getReprocessWardrobeImageUrl(id),
+  {
+    ...options,
+    method: 'POST'
+
+
+  }
+);}
+
+
+
+
+
+export const getReprocessWardrobeImageMutationOptions = <TError = ErrorType<ErrorEnvelope>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof reprocessWardrobeImage>>, TError,{id: number}, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof reprocessWardrobeImage>>, TError,{id: number}, TContext> => {
+
+const mutationKey = ['reprocessWardrobeImage'];
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof reprocessWardrobeImage>>, {id: number}> = (props) => {
+          const {id} = props ?? {};
+
+          return  reprocessWardrobeImage(id,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type ReprocessWardrobeImageMutationResult = NonNullable<Awaited<ReturnType<typeof reprocessWardrobeImage>>>
+
+    export type ReprocessWardrobeImageMutationError = ErrorType<ErrorEnvelope>
+
+    /**
+ * @summary Retry background removal on an existing wardrobe item
+ */
+export const useReprocessWardrobeImage = <TError = ErrorType<ErrorEnvelope>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof reprocessWardrobeImage>>, TError,{id: number}, TContext>, request?: SecondParameter<typeof customFetch>}
+ ): UseMutationResult<
+        Awaited<ReturnType<typeof reprocessWardrobeImage>>,
+        TError,
+        {id: number},
+        TContext
+      > => {
+      return useMutation(getReprocessWardrobeImageMutationOptions(options));
+    }
+
 export const getGetUserPreferencesUrl = () => {
 
 

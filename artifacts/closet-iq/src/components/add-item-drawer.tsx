@@ -6,7 +6,7 @@ import {
   ExtractedAttributes,
   WardrobeItemInputCategory,
 } from "@workspace/api-client-react";
-import { Upload, Loader2, Sparkles, Scissors } from "lucide-react";
+import { Upload, Loader2, Sparkles, Scissors, AlertTriangle } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -16,6 +16,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { getListWardrobeItemsQueryKey, getGetWardrobeStatsQueryKey } from "@workspace/api-client-react";
 
 type Step = "upload" | "processing" | "analyzing" | "review";
+const BG_REMOVAL_FAILED_KEY = "bgRemovalFailed";
 
 const WARMTH_LABELS = ["", "Very Light", "Light", "Medium", "Warm", "Very Warm"];
 const SEASON_OPTIONS = ["spring", "summer", "fall", "winter"];
@@ -32,6 +33,7 @@ export default function AddItemDrawer({
   const [originalObjectPath, setOriginalObjectPath] = useState<string | null>(null);
   const [attributes, setAttributes] = useState<ExtractedAttributes | null>(null);
   const [stepLabel, setStepLabel] = useState("");
+  const [bgRemovalFailed, setBgRemovalFailed] = useState(false);
 
   const { uploadFile, isUploading } = useUpload();
   const processMutation = useProcessWardrobeImage();
@@ -45,6 +47,7 @@ export default function AddItemDrawer({
     setOriginalObjectPath(null);
     setAttributes(null);
     setStepLabel("");
+    setBgRemovalFailed(false);
   };
 
   const handleOpenChange = (v: boolean) => {
@@ -71,9 +74,10 @@ export default function AddItemDrawer({
         });
         processedPath = result.processedObjectPath;
       } catch (err) {
-        // Background removal failed — continue with original image
+        // Background removal failed — continue with original image, flag the UI
         console.warn("Background removal failed, using original image:", err);
         processedPath = uploadedPath;
+        setBgRemovalFailed(true);
       }
       setObjectPath(processedPath);
 
@@ -185,6 +189,15 @@ export default function AddItemDrawer({
           {/* ── Review ── */}
           {step === "review" && attributes && objectPath && (
             <div className="space-y-6 animate-in slide-in-from-right-4">
+              {/* Background removal failure notice */}
+              {bgRemovalFailed && (
+                <div className="flex items-start gap-3 px-4 py-3 bg-amber-50 border border-amber-200 text-amber-800">
+                  <AlertTriangle className="w-4 h-4 mt-0.5 shrink-0" />
+                  <p className="text-xs leading-relaxed">
+                    Background removal failed — your original image was saved. You can retry from the item detail screen after adding it to your wardrobe.
+                  </p>
+                </div>
+              )}
               {/* Image preview */}
               <div className="flex gap-5">
                 <div className="w-28 aspect-[3/4] bg-secondary border border-border shrink-0 overflow-hidden">

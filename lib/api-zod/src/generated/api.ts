@@ -858,6 +858,40 @@ export const DeletePinterestReferenceResponse = zod.void()
 
 
 /**
+ * Re-runs background removal using the stored originalImageUrl. Updates imageUrl on success.
+ * @summary Retry background removal on an existing wardrobe item
+ */
+export const ReprocessWardrobeImageParams = zod.object({
+  "id": zod.coerce.number()
+})
+
+export const reprocessWardrobeImageResponseColorsDefault = [];
+export const reprocessWardrobeImageResponseSeasonsDefault = [];
+export const reprocessWardrobeImageResponseStyleDescriptorsDefault = [];
+export const reprocessWardrobeImageResponseWornCountDefault = 0;
+
+export const ReprocessWardrobeImageResponse = zod.object({
+  "id": zod.number(),
+  "userId": zod.string(),
+  "imageUrl": zod.string().describe('Object storage path for the (background-removed) image'),
+  "originalImageUrl": zod.string().nullish().describe('Object storage path for the original uploaded image'),
+  "category": zod.enum(['tops', 'bottoms', 'dresses', 'gym_wear', 'swimwear', 'shoes', 'outerwear', 'accessories']),
+  "colors": zod.array(zod.string()).default(reprocessWardrobeImageResponseColorsDefault),
+  "silhouette": zod.string().nullish(),
+  "sleeveLength": zod.string().nullish(),
+  "neckline": zod.string().nullish(),
+  "material": zod.string().nullish(),
+  "seasons": zod.array(zod.string()).default(reprocessWardrobeImageResponseSeasonsDefault),
+  "warmthLevel": zod.number().nullish().describe('1 (light) to 5 (heavy)'),
+  "styleDescriptors": zod.array(zod.string()).default(reprocessWardrobeImageResponseStyleDescriptorsDefault),
+  "lastWornAt": zod.coerce.date().nullish(),
+  "wornCount": zod.number().default(reprocessWardrobeImageResponseWornCountDefault),
+  "createdAt": zod.coerce.date(),
+  "updatedAt": zod.coerce.date()
+})
+
+
+/**
  * @summary Get the current user's style preferences
  */
 export const GetUserPreferencesResponse = zod.object({

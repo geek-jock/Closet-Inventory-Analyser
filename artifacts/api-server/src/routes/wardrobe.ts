@@ -395,6 +395,79 @@ router.patch("/wardrobe/:id", requireAuth, async (req, res): Promise<void> => {
   res.json(item);
 });
 
+// ── POST /wardrobe/:id/reprocess ──────────────────────────────────────────────
+// Retry background removal on an item whose original image was saved.
+router.post("/wardrobe/:id/reprocess", requireAuth, async (req, res): Promise<void> => {
+  const userId = getUserId(req);
+  const params = GetWardrobeItemParams.safeParse(req.params);
+  if (!params.success) {
+    res.status(400).json({ error: params.error.message });
+    return;
+  }
+
+  const [item] = await db
+    .select()
+    .from(wardrobeItemsTable)
+    .where(and(eq(wardrobeItemsTable.id, params.data.id), eq(wardrobeItemsTable.userId, userId)));
+
+  if (!item) {
+    res.status(404).json({ error: "Item not found" });
+    return;
+  }
+
+  if (!item.originalImageUrl) {
+    res.status(400).json({ error: "No original image available for reprocessing" });
+    return;
+  }
+
+  try {
+    let objectFile;
+    try {
+      objectFile = await objectStorageService.getObjectEntityFile(item.originalImageUrl);
+    } catch {
+      res.status(404).json({ error: "Original image not found in storage" });
+      return;
+    }
+
+    const canAccess = await objectStorageService.canAccessObjectEntity({
+      userId,
+      objectFile,
+      requestedPermission: ObjectPermission.READ,
+    });
+    if (!canAccess) {
+      res.status(404).json({ error: "Original image not found in storage" });
+      return;
+    }
+
+    const [[buffer], [metadata]] = await Promise.all([
+      objectFile.download(),
+      objectFile.getMetadata(),
+    ]);
+    const contentType = (metadata.contentType as string) || "image/jpeg";
+
+    const processedBuffer = await removeImageBackground(buffer, contentType);
+
+    const processedEntityId = await objectStorageService.uploadObjectBuffer(
+      processedBuffer,
+      "image/png",
+      userId,
+      "processed",
+    );
+
+    const [updated] = await db
+      .update(wardrobeItemsTable)
+      .set({ imageUrl: processedEntityId, updatedAt: new Date() })
+      .where(and(eq(wardrobeItemsTable.id, params.data.id), eq(wardrobeItemsTable.userId, userId)))
+      .returning();
+
+    res.json(updated);
+  } catch (error) {
+    (req as any).log?.error?.({ err: error }, "Failed to reprocess image");
+    console.error("reprocess error:", error);
+    res.status(500).json({ error: "Background removal failed. Please try again." });
+  }
+});
+
 // ── DELETE /wardrobe/:id ──────────────────────────────────────────────────────
 router.delete("/wardrobe/:id", requireAuth, async (req, res): Promise<void> => {
   const userId = getUserId(req);

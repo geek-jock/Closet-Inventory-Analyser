@@ -9,9 +9,10 @@ import {
   useDeleteWardrobeItem,
   useUpdateWardrobeItem,
   useMatchPiece,
+  useReprocessWardrobeImage,
   OutfitSuggestion,
 } from "@workspace/api-client-react";
-import { X, Trash2, Edit2, Sparkles, Check } from "lucide-react";
+import { X, Trash2, Edit2, Sparkles, Check, RefreshCw, AlertTriangle } from "lucide-react";
 import { useQueryClient } from "@tanstack/react-query";
 import { getListWardrobeItemsQueryKey, getGetWardrobeStatsQueryKey } from "@workspace/api-client-react";
 
@@ -180,10 +181,12 @@ export function WardrobeItemDetail({
   const deleteMutation = useDeleteWardrobeItem();
   const updateMutation = useUpdateWardrobeItem();
   const matchMutation = useMatchPiece();
+  const reprocessMutation = useReprocessWardrobeImage();
   const qc = useQueryClient();
 
   const [suggestions, setSuggestions] = useState<OutfitSuggestion[] | null>(null);
   const [isEditing, setIsEditing] = useState(false);
+  const [reprocessError, setReprocessError] = useState<string | null>(null);
   const [editForm, setEditForm] = useState<EditForm>({
     category: "",
     colors: [],
@@ -201,8 +204,22 @@ export function WardrobeItemDetail({
       setEditForm(toEditForm(item));
       setIsEditing(false);
       setSuggestions(null);
+      setReprocessError(null);
     }
   }, [item]);
+
+  const handleReprocess = async () => {
+    if (!item) return;
+    setReprocessError(null);
+    try {
+      await reprocessMutation.mutateAsync({ id: item.id });
+      qc.invalidateQueries({ queryKey: getListWardrobeItemsQueryKey() });
+    } catch (err: any) {
+      setReprocessError(
+        err?.message ?? "Background removal failed. Please try again.",
+      );
+    }
+  };
 
   const handleDelete = async () => {
     if (!item) return;
@@ -271,12 +288,57 @@ export function WardrobeItemDetail({
         <div className="flex-1 overflow-y-auto">
           <div className="flex flex-col md:flex-row gap-6 p-6">
             {/* Image */}
-            <div className="w-full md:w-56 aspect-[3/4] bg-secondary relative border border-border shrink-0 self-start">
-              <img
-                src={`/api/storage/objects/${item.imageUrl}`}
-                className="w-full h-full object-cover"
-                alt="Clothing item"
-              />
+            <div className="w-full md:w-56 shrink-0 self-start space-y-2">
+              <div className="aspect-[3/4] bg-secondary relative border border-border overflow-hidden">
+                <img
+                  src={`/api/storage/objects/${item.imageUrl}`}
+                  className="w-full h-full object-cover"
+                  alt="Clothing item"
+                />
+                {reprocessMutation.isPending && (
+                  <div className="absolute inset-0 bg-background/70 flex flex-col items-center justify-center gap-2 backdrop-blur-sm">
+                    <RefreshCw className="w-5 h-5 animate-spin text-foreground" />
+                    <p className="text-xs text-foreground">Removing background…</p>
+                  </div>
+                )}
+              </div>
+
+              {/* Reprocess button — shown when original differs from processed */}
+              {item.originalImageUrl && item.originalImageUrl !== item.imageUrl && !isEditing && (
+                <button
+                  onClick={handleReprocess}
+                  disabled={reprocessMutation.isPending}
+                  className="w-full flex items-center justify-center gap-1.5 py-2 text-[10px] uppercase tracking-wider border border-border text-muted-foreground hover:border-foreground hover:text-foreground transition-colors disabled:opacity-50"
+                >
+                  <RefreshCw className="w-3 h-3" />
+                  Re-process background
+                </button>
+              )}
+
+              {/* Reprocess error */}
+              {reprocessError && (
+                <div className="flex items-start gap-2 px-3 py-2 bg-destructive/5 border border-destructive/30">
+                  <AlertTriangle className="w-3.5 h-3.5 text-destructive shrink-0 mt-0.5" />
+                  <p className="text-[10px] text-destructive leading-relaxed">{reprocessError}</p>
+                </div>
+              )}
+
+              {/* Notice when original = processed (bg removal originally failed) */}
+              {item.originalImageUrl && item.originalImageUrl === item.imageUrl && !isEditing && (
+                <div className="flex items-start gap-2 px-3 py-2 bg-amber-50 border border-amber-200">
+                  <AlertTriangle className="w-3.5 h-3.5 text-amber-600 shrink-0 mt-0.5" />
+                  <div>
+                    <p className="text-[10px] text-amber-700 leading-relaxed">Background removal failed when added.</p>
+                    <button
+                      onClick={handleReprocess}
+                      disabled={reprocessMutation.isPending}
+                      className="text-[10px] text-amber-800 underline underline-offset-2 mt-0.5 hover:no-underline disabled:opacity-50"
+                    >
+                      Retry now
+                    </button>
+                  </div>
+                </div>
+              )}
             </div>
 
             {/* Details */}
