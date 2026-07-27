@@ -9,6 +9,9 @@
     "./image": "./src/image/index.ts",
     "./audio": "./src/audio/index.ts"
   },
+  "scripts": {
+    "test": "vitest run"
+  },
   "dependencies": {
     "openai": "^6.27.0",
     "p-limit": "^7.3.0",
@@ -17,6 +20,7 @@
   },
   "devDependencies": {
     "@types/node": "catalog:",
-    "@types/sharp": "^0.32.0"
+    "@types/sharp": "^0.32.0",
+    "vitest": "^4.1.10"
   }
 }
