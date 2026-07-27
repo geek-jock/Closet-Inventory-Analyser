@@ -1,1 +1,1 @@
-export { openai, generateImageBuffer, editImages, removeImageBackground, normalizeGarmentColors } from "./client";
+export { openai, generateImageBuffer, editImages, removeImageBackground, removeImageBackgroundWithRaw, normalizeGarmentColors } from "./client";

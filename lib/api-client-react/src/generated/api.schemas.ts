@@ -378,10 +378,12 @@ export interface ProcessImageInput {
 }
 
 export interface ProcessImageResult {
-  /** Entity ID of the background-removed image */
+  /** Entity ID of the background-removed, color-corrected image */
   processedObjectPath: string;
   /** Entity ID of the original uploaded image */
   originalObjectPath: string;
+  /** Entity ID of the background-removed image before color correction (for before/after preview) */
+  uncorrectedObjectPath?: string | null;
 }
 
 export interface PinterestAnalysisInput {

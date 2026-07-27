@@ -14,7 +14,7 @@ import {
 import { requireAuth, getUserId } from "../lib/auth";
 import { ObjectNotFoundError, ObjectStorageService } from "../lib/objectStorage";
 import { ObjectPermission } from "../lib/objectAcl";
-import { openai, removeImageBackground } from "@workspace/integrations-openai-ai-server";
+import { openai, removeImageBackground, removeImageBackgroundWithRaw } from "@workspace/integrations-openai-ai-server";
 
 const router: IRouter = Router();
 const objectStorageService = new ObjectStorageService();
@@ -188,18 +188,20 @@ router.post("/wardrobe/process-image", requireAuth, async (req, res): Promise<vo
 
     const contentType = (metadata.contentType as string) || "image/jpeg";
 
-    // Remove background via OpenAI gpt-image-1
-    const processedBuffer = await removeImageBackground(buffer, contentType);
+    // Remove background via OpenAI gpt-image-1, capturing both raw and corrected buffers
+    const { raw: rawBuffer, corrected: processedBuffer } = await removeImageBackgroundWithRaw(buffer, contentType);
 
-    // Store the processed image server-side
-    const processedEntityId = await objectStorageService.uploadObjectBuffer(
-      processedBuffer,
-      "image/png",
-      userId,
-      "processed",
-    );
+    // Upload corrected image and raw (pre-correction) image in parallel
+    const [processedEntityId, uncorrectedEntityId] = await Promise.all([
+      objectStorageService.uploadObjectBuffer(processedBuffer, "image/png", userId, "processed"),
+      objectStorageService.uploadObjectBuffer(rawBuffer, "image/png", userId, "processed-raw"),
+    ]);
 
-    res.json({ processedObjectPath: processedEntityId, originalObjectPath: objectPath });
+    res.json({
+      processedObjectPath: processedEntityId,
+      originalObjectPath: objectPath,
+      uncorrectedObjectPath: uncorrectedEntityId,
+    });
   } catch (error) {
     if (error instanceof ObjectNotFoundError) {
       res.status(404).json({ error: "Image not found" });

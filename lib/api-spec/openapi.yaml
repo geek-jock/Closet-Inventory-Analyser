@@ -1365,10 +1365,14 @@ components:
       properties:
         processedObjectPath:
           type: string
-          description: Entity ID of the background-removed image
+          description: Entity ID of the background-removed, color-corrected image
         originalObjectPath:
           type: string
           description: Entity ID of the original uploaded image
+        uncorrectedObjectPath:
+          type: string
+          nullable: true
+          description: Entity ID of the background-removed image before color correction (for before/after preview)
 
     PinterestAnalysisInput:
       type: object

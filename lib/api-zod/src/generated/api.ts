@@ -228,8 +228,9 @@ export const ProcessWardrobeImageBody = zod.object({
 })
 
 export const ProcessWardrobeImageResponse = zod.object({
-  "processedObjectPath": zod.string().describe('Entity ID of the background-removed image'),
-  "originalObjectPath": zod.string().describe('Entity ID of the original uploaded image')
+  "processedObjectPath": zod.string().describe('Entity ID of the background-removed, color-corrected image'),
+  "originalObjectPath": zod.string().describe('Entity ID of the original uploaded image'),
+  "uncorrectedObjectPath": zod.string().nullish().describe('Entity ID of the background-removed image before color correction (for before\/after preview)')
 })
 
 

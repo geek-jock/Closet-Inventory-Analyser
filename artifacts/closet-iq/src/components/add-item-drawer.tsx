@@ -16,7 +16,6 @@ import { useQueryClient } from "@tanstack/react-query";
 import { getListWardrobeItemsQueryKey, getGetWardrobeStatsQueryKey } from "@workspace/api-client-react";
 
 type Step = "upload" | "processing" | "analyzing" | "review";
-const BG_REMOVAL_FAILED_KEY = "bgRemovalFailed";
 
 const WARMTH_LABELS = ["", "Very Light", "Light", "Medium", "Warm", "Very Warm"];
 const SEASON_OPTIONS = ["spring", "summer", "fall", "winter"];
@@ -31,9 +30,11 @@ export default function AddItemDrawer({
   const [step, setStep] = useState<Step>("upload");
   const [objectPath, setObjectPath] = useState<string | null>(null);
   const [originalObjectPath, setOriginalObjectPath] = useState<string | null>(null);
+  const [uncorrectedObjectPath, setUncorrectedObjectPath] = useState<string | null>(null);
   const [attributes, setAttributes] = useState<ExtractedAttributes | null>(null);
   const [stepLabel, setStepLabel] = useState("");
   const [bgRemovalFailed, setBgRemovalFailed] = useState(false);
+  const [previewMode, setPreviewMode] = useState<"corrected" | "original">("corrected");
 
   const { uploadFile, isUploading } = useUpload();
   const processMutation = useProcessWardrobeImage();
@@ -45,9 +46,11 @@ export default function AddItemDrawer({
     setStep("upload");
     setObjectPath(null);
     setOriginalObjectPath(null);
+    setUncorrectedObjectPath(null);
     setAttributes(null);
     setStepLabel("");
     setBgRemovalFailed(false);
+    setPreviewMode("corrected");
   };
 
   const handleOpenChange = (v: boolean) => {
@@ -64,7 +67,7 @@ export default function AddItemDrawer({
       const uploadedPath = await uploadFile(file);
       setOriginalObjectPath(uploadedPath);
 
-      // Step 2: Background removal
+      // Step 2: Background removal + color correction
       setStep("processing");
       setStepLabel("Removing background...");
       let processedPath = uploadedPath;
@@ -73,6 +76,9 @@ export default function AddItemDrawer({
           data: { objectPath: uploadedPath },
         });
         processedPath = result.processedObjectPath;
+        if (result.uncorrectedObjectPath) {
+          setUncorrectedObjectPath(result.uncorrectedObjectPath);
+        }
       } catch (err) {
         // Background removal failed — continue with original image, flag the UI
         console.warn("Background removal failed, using original image:", err);
@@ -128,6 +134,12 @@ export default function AddItemDrawer({
       : [...current, season];
     setAttributes({ ...attributes, seasons: next });
   };
+
+  // The currently-shown image path in the review preview
+  const previewImagePath =
+    previewMode === "original" && uncorrectedObjectPath
+      ? uncorrectedObjectPath
+      : objectPath;
 
   return (
     <Dialog open={open} onOpenChange={handleOpenChange}>
@@ -198,14 +210,63 @@ export default function AddItemDrawer({
                   </p>
                 </div>
               )}
+
               {/* Image preview */}
               <div className="flex gap-5">
-                <div className="w-28 aspect-[3/4] bg-secondary border border-border shrink-0 overflow-hidden">
-                  <img
-                    src={`/api/storage/objects/${objectPath}`}
-                    className="w-full h-full object-cover"
-                    alt="Uploaded piece"
-                  />
+                <div className="shrink-0 space-y-0">
+                  {/* Image frame */}
+                  <div className="w-28 aspect-[3/4] bg-secondary border border-border overflow-hidden relative">
+                    {/* Checkerboard pattern visible through transparency */}
+                    <div
+                      className="absolute inset-0"
+                      style={{
+                        backgroundImage:
+                          "repeating-conic-gradient(#e5e5e5 0% 25%, #f5f5f5 0% 50%)",
+                        backgroundSize: "12px 12px",
+                      }}
+                    />
+                    <img
+                      key={previewImagePath ?? ""}
+                      src={`/api/storage/objects/${previewImagePath}`}
+                      className="relative w-full h-full object-cover"
+                      alt="Uploaded piece"
+                    />
+                  </div>
+
+                  {/* Before / After toggle — only shown when both paths exist */}
+                  {uncorrectedObjectPath && !bgRemovalFailed && (
+                    <div className="flex border border-border mt-2 text-[9px] uppercase tracking-wider overflow-hidden">
+                      <button
+                        type="button"
+                        onClick={() => setPreviewMode("original")}
+                        className={`flex-1 py-1.5 transition-colors ${
+                          previewMode === "original"
+                            ? "bg-foreground text-background"
+                            : "bg-card text-muted-foreground hover:text-foreground"
+                        }`}
+                      >
+                        Before
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setPreviewMode("corrected")}
+                        className={`flex-1 py-1.5 transition-colors ${
+                          previewMode === "corrected"
+                            ? "bg-foreground text-background"
+                            : "bg-card text-muted-foreground hover:text-foreground"
+                        }`}
+                      >
+                        After
+                      </button>
+                    </div>
+                  )}
+
+                  {/* Label under toggle */}
+                  {uncorrectedObjectPath && !bgRemovalFailed && (
+                    <p className="text-[9px] text-muted-foreground text-center mt-1 leading-tight">
+                      {previewMode === "corrected" ? "Color corrected" : "Raw isolated"}
+                    </p>
+                  )}
                 </div>
 
                 <div className="space-y-3 flex-1 min-w-0">

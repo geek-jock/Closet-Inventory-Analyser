@@ -151,12 +151,13 @@ export async function normalizeGarmentColors(pngBuffer: Buffer): Promise<Buffer>
 
 /**
  * Remove the background from a clothing image using OpenAI gpt-image-1.
- * Returns a color-corrected PNG buffer with transparent background.
+ * Returns both the raw isolated buffer (no color correction) and the
+ * color-corrected buffer, so callers can store or present both.
  */
-export async function removeImageBackground(
+export async function removeImageBackgroundWithRaw(
   imageBuffer: Buffer,
   contentType: string = "image/jpeg",
-): Promise<Buffer> {
+): Promise<{ raw: Buffer; corrected: Buffer }> {
   const ext = contentType.split("/")[1] ?? "jpg";
   const imageFile = await toFile(
     Readable.from(imageBuffer),
@@ -178,8 +179,21 @@ export async function removeImageBackground(
 
   const base64 = response.data?.[0]?.b64_json ?? "";
   if (!base64) throw new Error("No image data returned from background removal");
-  const isolatedBuffer = Buffer.from(base64, "base64");
+  const raw = Buffer.from(base64, "base64");
 
   // Post-process: even out lighting and neutralize colour casts
-  return normalizeGarmentColors(isolatedBuffer);
+  const corrected = await normalizeGarmentColors(raw);
+  return { raw, corrected };
+}
+
+/**
+ * Remove the background from a clothing image using OpenAI gpt-image-1.
+ * Returns a color-corrected PNG buffer with transparent background.
+ */
+export async function removeImageBackground(
+  imageBuffer: Buffer,
+  contentType: string = "image/jpeg",
+): Promise<Buffer> {
+  const { corrected } = await removeImageBackgroundWithRaw(imageBuffer, contentType);
+  return corrected;
 }
