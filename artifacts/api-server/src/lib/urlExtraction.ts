@@ -224,6 +224,36 @@ async function safeFetch(url: string, options: RequestInit = {}): Promise<Respon
   throw new Error(`SSRF guard: too many redirects (>${MAX_REDIRECTS})`);
 }
 
+/**
+ * Follow redirects for a URL and return the final destination URL.
+ * Used to resolve short-links (pin.it, bit.ly, etc.) before type detection.
+ * Falls back to the original URL on any error.
+ */
+export async function resolveUrl(url: string): Promise<string> {
+  if (!isSafeExternalUrl(url)) return url;
+  let currentUrl = url;
+  try {
+    for (let hop = 0; hop <= MAX_REDIRECTS; hop++) {
+      if (!isSafeExternalUrl(currentUrl)) break;
+      const resp = await fetch(currentUrl, {
+        method: "HEAD",
+        headers: FETCH_HEADERS,
+        redirect: "manual",
+        signal: AbortSignal.timeout(8_000),
+      });
+      if (!REDIRECT_STATUSES.has(resp.status)) break;
+      const location = resp.headers.get("location");
+      if (!location) break;
+      const next = new URL(location, currentUrl).toString();
+      if (!isSafeExternalUrl(next)) break;
+      currentUrl = next;
+    }
+  } catch {
+    // Network error — return whatever we resolved to so far
+  }
+  return currentUrl;
+}
+
 export function detectUrlType(url: string): InspirationSourceType | "unknown" {
   try {
     const u = new URL(url);

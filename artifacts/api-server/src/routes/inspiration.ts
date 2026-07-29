@@ -17,6 +17,7 @@ import { requireAuth, getUserId } from "../lib/auth";
 import { openai } from "@workspace/integrations-openai-ai-server";
 import {
   detectUrlType,
+  resolveUrl,
   resolvePrimaryImage,
   fetchPinterestBoardImages,
   fetchImageAsBase64,
@@ -358,17 +359,19 @@ router.post("/inspiration/analyze-url", requireAuth, async (req, res): Promise<v
     return;
   }
 
-  const { url } = parsed.data;
+  const { url: rawUrl } = parsed.data;
 
   // Validate URL
-  let parsedUrl: URL;
   try {
-    parsedUrl = new URL(url);
-    if (!["http:", "https:"].includes(parsedUrl.protocol)) throw new Error("bad protocol");
+    const p = new URL(rawUrl);
+    if (!["http:", "https:"].includes(p.protocol)) throw new Error("bad protocol");
   } catch {
     res.status(400).json({ error: "Invalid URL. Please provide a valid http/https URL." });
     return;
   }
+
+  // Resolve short-links (pin.it, bit.ly, etc.) before type detection
+  const url = await resolveUrl(rawUrl);
 
   const sourceType = detectUrlType(url);
   if (sourceType === "unknown") {
