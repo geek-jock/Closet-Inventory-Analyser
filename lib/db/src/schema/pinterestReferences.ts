@@ -2,6 +2,35 @@ import { pgTable, text, integer, timestamp, jsonb, index } from "drizzle-orm/pg-
 import { createInsertSchema } from "drizzle-zod";
 import { z } from "zod/v4";
 
+export type BoardSummaryData = {
+  pinCount: number;
+  analysedCount: number;
+  recurringConcepts: string[];
+  topMatchingItemIds: number[];
+  explanation: string;
+};
+
+export type ShoppingAnalysisData = {
+  productName: string | null;
+  brand: string | null;
+  category: string | null;
+  compatibilityScore: number;
+  newOutfitCount: number;
+  styleAlignmentScore: number;
+  bestPairingItemIds: number[];
+  explanation: string;
+};
+
+export const INSPIRATION_SOURCE_TYPES = [
+  "upload",
+  "shopping",
+  "pinterest_pin",
+  "pinterest_board",
+  "instagram",
+  "tiktok",
+] as const;
+export type InspirationSourceType = (typeof INSPIRATION_SOURCE_TYPES)[number];
+
 export const pinterestReferencesTable = pgTable(
   "pinterest_references",
   {
@@ -14,6 +43,11 @@ export const pinterestReferencesTable = pgTable(
       .default([]),
     missingPieces: text("missing_pieces").array().notNull().default([]),
     analysisExplanation: text("analysis_explanation"),
+    // URL-sourced inspirations
+    sourceUrl: text("source_url"),
+    sourceType: text("source_type").notNull().default("upload"),
+    boardSummary: jsonb("board_summary").$type<BoardSummaryData | null>(),
+    shoppingData: jsonb("shopping_data").$type<ShoppingAnalysisData | null>(),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [index("pinterest_references_user_id_idx").on(t.userId)]

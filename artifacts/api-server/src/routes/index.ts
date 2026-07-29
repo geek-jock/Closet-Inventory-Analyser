@@ -8,6 +8,7 @@ import feedbackRouter from "./feedback";
 import pinterestRouter from "./pinterest";
 import preferencesRouter from "./preferences";
 import styleRouter from "./style";
+import inspirationRouter from "./inspiration";
 
 const router: IRouter = Router();
 
@@ -20,5 +21,6 @@ router.use(feedbackRouter);
 router.use(pinterestRouter);
 router.use(preferencesRouter);
 router.use(styleRouter);
+router.use(inspirationRouter);
 
 export default router;

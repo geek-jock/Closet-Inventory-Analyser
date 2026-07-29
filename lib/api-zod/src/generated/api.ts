@@ -934,6 +934,142 @@ export const ReprocessWardrobeImageResponse = zod.object({
 
 
 /**
+ * @summary Analyse a URL from Pinterest, Instagram, TikTok, or a shopping site
+ */
+export const AnalyzeInspirationUrlBody = zod.object({
+  "url": zod.string().describe('URL to analyse (Pinterest, Instagram, TikTok, or shopping site)')
+})
+
+export const analyzeInspirationUrlResponseRecreatedItemsItemWardrobeItemColorsDefault = [];
+export const analyzeInspirationUrlResponseRecreatedItemsItemWardrobeItemSeasonsDefault = [];
+export const analyzeInspirationUrlResponseRecreatedItemsItemWardrobeItemStyleDescriptorsDefault = [];
+export const analyzeInspirationUrlResponseRecreatedItemsItemWardrobeItemWornCountDefault = 0;
+
+export const AnalyzeInspirationUrlResponse = zod.object({
+  "referenceId": zod.number(),
+  "sourceType": zod.enum(['shopping', 'pinterest_pin', 'pinterest_board', 'instagram', 'tiktok']),
+  "sourceUrl": zod.string(),
+  "imageUrl": zod.string(),
+  "styleDescriptors": zod.array(zod.string()),
+  "contexts": zod.array(zod.string()).optional(),
+  "recreatedItems": zod.array(zod.object({
+  "wardrobeItemId": zod.number(),
+  "role": zod.string().describe('e.g. top, bottom, shoes, outerwear, accessory'),
+  "wardrobeItem": zod.object({
+  "id": zod.number(),
+  "userId": zod.string(),
+  "imageUrl": zod.string().describe('Object storage path for the (background-removed) image'),
+  "originalImageUrl": zod.string().nullish().describe('Object storage path for the original uploaded image'),
+  "category": zod.enum(['tops', 'bottoms', 'dresses', 'gym_wear', 'swimwear', 'shoes', 'outerwear', 'accessories']),
+  "colors": zod.array(zod.string()).default(analyzeInspirationUrlResponseRecreatedItemsItemWardrobeItemColorsDefault),
+  "silhouette": zod.string().nullish(),
+  "sleeveLength": zod.string().nullish(),
+  "neckline": zod.string().nullish(),
+  "material": zod.string().nullish(),
+  "seasons": zod.array(zod.string()).default(analyzeInspirationUrlResponseRecreatedItemsItemWardrobeItemSeasonsDefault),
+  "warmthLevel": zod.number().nullish().describe('1 (light) to 5 (heavy)'),
+  "styleDescriptors": zod.array(zod.string()).default(analyzeInspirationUrlResponseRecreatedItemsItemWardrobeItemStyleDescriptorsDefault),
+  "lastWornAt": zod.coerce.date().nullish(),
+  "wornCount": zod.number().default(analyzeInspirationUrlResponseRecreatedItemsItemWardrobeItemWornCountDefault),
+  "createdAt": zod.coerce.date(),
+  "updatedAt": zod.coerce.date()
+}).optional()
+})).optional(),
+  "missingPieces": zod.array(zod.string()).optional(),
+  "explanation": zod.string().nullish(),
+  "shoppingData": zod.object({
+  "productName": zod.string().nullish(),
+  "brand": zod.string().nullish(),
+  "category": zod.string().nullish(),
+  "compatibilityScore": zod.number().describe('0-100 score of how well this item integrates with the wardrobe'),
+  "newOutfitCount": zod.number().describe('Estimated new outfit combinations this item would enable'),
+  "styleAlignmentScore": zod.number().describe('0-100 alignment with user\'s established style concepts'),
+  "bestPairingItemIds": zod.array(zod.number()).describe('Wardrobe item IDs that pair best with this product'),
+  "explanation": zod.string()
+}).nullish(),
+  "boardSummary": zod.object({
+  "pinCount": zod.number(),
+  "analysedCount": zod.number(),
+  "recurringConcepts": zod.array(zod.string()),
+  "topMatchingItemIds": zod.array(zod.number()),
+  "explanation": zod.string()
+}).nullish()
+})
+
+
+/**
+ * @summary List all saved inspirations (image uploads and URL-sourced) for the current user
+ */
+export const listInspirationsResponseSourceTypeDefault = `upload`;
+export const listInspirationsResponseRecreatedItemsItemWardrobeItemColorsDefault = [];
+export const listInspirationsResponseRecreatedItemsItemWardrobeItemSeasonsDefault = [];
+export const listInspirationsResponseRecreatedItemsItemWardrobeItemStyleDescriptorsDefault = [];
+export const listInspirationsResponseRecreatedItemsItemWardrobeItemWornCountDefault = 0;
+
+export const ListInspirationsResponseItem = zod.object({
+  "id": zod.number(),
+  "imageUrl": zod.string().describe('Storage path (for uploads) or absolute URL (for URL-sourced)'),
+  "sourceType": zod.string().default(listInspirationsResponseSourceTypeDefault),
+  "sourceUrl": zod.string().nullish(),
+  "styleDescriptors": zod.array(zod.string()).optional(),
+  "recreatedItems": zod.array(zod.object({
+  "wardrobeItemId": zod.number(),
+  "role": zod.string().describe('e.g. top, bottom, shoes, outerwear, accessory'),
+  "wardrobeItem": zod.object({
+  "id": zod.number(),
+  "userId": zod.string(),
+  "imageUrl": zod.string().describe('Object storage path for the (background-removed) image'),
+  "originalImageUrl": zod.string().nullish().describe('Object storage path for the original uploaded image'),
+  "category": zod.enum(['tops', 'bottoms', 'dresses', 'gym_wear', 'swimwear', 'shoes', 'outerwear', 'accessories']),
+  "colors": zod.array(zod.string()).default(listInspirationsResponseRecreatedItemsItemWardrobeItemColorsDefault),
+  "silhouette": zod.string().nullish(),
+  "sleeveLength": zod.string().nullish(),
+  "neckline": zod.string().nullish(),
+  "material": zod.string().nullish(),
+  "seasons": zod.array(zod.string()).default(listInspirationsResponseRecreatedItemsItemWardrobeItemSeasonsDefault),
+  "warmthLevel": zod.number().nullish().describe('1 (light) to 5 (heavy)'),
+  "styleDescriptors": zod.array(zod.string()).default(listInspirationsResponseRecreatedItemsItemWardrobeItemStyleDescriptorsDefault),
+  "lastWornAt": zod.coerce.date().nullish(),
+  "wornCount": zod.number().default(listInspirationsResponseRecreatedItemsItemWardrobeItemWornCountDefault),
+  "createdAt": zod.coerce.date(),
+  "updatedAt": zod.coerce.date()
+}).optional()
+})).optional(),
+  "missingPieces": zod.array(zod.string()).optional(),
+  "analysisExplanation": zod.string().nullish(),
+  "shoppingData": zod.object({
+  "productName": zod.string().nullish(),
+  "brand": zod.string().nullish(),
+  "category": zod.string().nullish(),
+  "compatibilityScore": zod.number().describe('0-100 score of how well this item integrates with the wardrobe'),
+  "newOutfitCount": zod.number().describe('Estimated new outfit combinations this item would enable'),
+  "styleAlignmentScore": zod.number().describe('0-100 alignment with user\'s established style concepts'),
+  "bestPairingItemIds": zod.array(zod.number()).describe('Wardrobe item IDs that pair best with this product'),
+  "explanation": zod.string()
+}).nullish(),
+  "boardSummary": zod.object({
+  "pinCount": zod.number(),
+  "analysedCount": zod.number(),
+  "recurringConcepts": zod.array(zod.string()),
+  "topMatchingItemIds": zod.array(zod.number()),
+  "explanation": zod.string()
+}).nullish(),
+  "createdAt": zod.coerce.date()
+})
+export const ListInspirationsResponse = zod.array(ListInspirationsResponseItem)
+
+
+/**
+ * @summary Delete an inspiration entry
+ */
+export const DeleteInspirationParams = zod.object({
+  "id": zod.coerce.number()
+})
+
+export const DeleteInspirationResponse = zod.void()
+
+
+/**
  * @summary Get the user's dynamic style profile derived from the knowledge graph
  */
 export const GetStyleProfileResponse = zod.object({

@@ -26,6 +26,8 @@ tags:
     description: User style preferences
   - name: style
     description: Style knowledge graph and profile
+  - name: inspiration
+    description: URL-based inspiration analysis (Pinterest, Instagram, TikTok, Shopping)
 paths:
   /healthz:
     get:
@@ -695,6 +697,86 @@ paths:
                 $ref: "#/components/schemas/ErrorEnvelope"
         "500":
           description: Background removal failed
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+
+  # ── Inspiration (URL analysis) ───────────────────────────────────────────
+  /inspiration/analyze-url:
+    post:
+      operationId: analyzeInspirationUrl
+      tags: [inspiration]
+      summary: Analyse a URL from Pinterest, Instagram, TikTok, or a shopping site
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UrlAnalysisInput"
+      responses:
+        "200":
+          description: Analysis result
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/UrlAnalysisResult"
+        "400":
+          description: Invalid or unsupported URL
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "422":
+          description: URL is valid but image/content could not be extracted
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "500":
+          description: Analysis failed
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+
+  /inspiration:
+    get:
+      operationId: listInspirations
+      tags: [inspiration]
+      summary: List all saved inspirations (image uploads and URL-sourced) for the current user
+      responses:
+        "200":
+          description: List of inspirations sorted by date descending
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/InspirationReference"
+        "401":
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+
+  /inspiration/{id}:
+    delete:
+      operationId: deleteInspiration
+      tags: [inspiration]
+      summary: Delete an inspiration entry
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+      responses:
+        "204":
+          description: Deleted
+        "404":
+          description: Not found
           content:
             application/json:
               schema:
@@ -1430,6 +1512,141 @@ components:
           description: Descriptions of clothing needed to complete the recreation
         explanation:
           type: string
+
+    # ── Inspiration ───────────────────────────────────────────────────────────
+    UrlAnalysisInput:
+      type: object
+      required: [url]
+      properties:
+        url:
+          type: string
+          description: URL to analyse (Pinterest, Instagram, TikTok, or shopping site)
+
+    BoardSummary:
+      type: object
+      required: [pinCount, analysedCount, recurringConcepts, topMatchingItemIds, explanation]
+      properties:
+        pinCount:
+          type: integer
+        analysedCount:
+          type: integer
+        recurringConcepts:
+          type: array
+          items:
+            type: string
+        topMatchingItemIds:
+          type: array
+          items:
+            type: integer
+        explanation:
+          type: string
+
+    ShoppingAnalysis:
+      type: object
+      required: [compatibilityScore, newOutfitCount, styleAlignmentScore, bestPairingItemIds, explanation]
+      properties:
+        productName:
+          type: ["string", "null"]
+        brand:
+          type: ["string", "null"]
+        category:
+          type: ["string", "null"]
+        compatibilityScore:
+          type: integer
+          description: 0-100 score of how well this item integrates with the wardrobe
+        newOutfitCount:
+          type: integer
+          description: Estimated new outfit combinations this item would enable
+        styleAlignmentScore:
+          type: integer
+          description: 0-100 alignment with user's established style concepts
+        bestPairingItemIds:
+          type: array
+          items:
+            type: integer
+          description: Wardrobe item IDs that pair best with this product
+        explanation:
+          type: string
+
+    UrlAnalysisResult:
+      type: object
+      required: [referenceId, sourceType, sourceUrl, imageUrl, styleDescriptors]
+      properties:
+        referenceId:
+          type: integer
+        sourceType:
+          type: string
+          enum: [shopping, pinterest_pin, pinterest_board, instagram, tiktok]
+        sourceUrl:
+          type: string
+        imageUrl:
+          type: string
+        styleDescriptors:
+          type: array
+          items:
+            type: string
+        contexts:
+          type: array
+          items:
+            type: string
+        recreatedItems:
+          type: array
+          items:
+            $ref: "#/components/schemas/OutfitItem"
+        missingPieces:
+          type: array
+          items:
+            type: string
+        explanation:
+          type: ["string", "null"]
+        shoppingData:
+          nullable: true
+          allOf:
+            - $ref: "#/components/schemas/ShoppingAnalysis"
+        boardSummary:
+          nullable: true
+          allOf:
+            - $ref: "#/components/schemas/BoardSummary"
+
+    InspirationReference:
+      type: object
+      required: [id, imageUrl, sourceType, createdAt]
+      properties:
+        id:
+          type: integer
+        imageUrl:
+          type: string
+          description: Storage path (for uploads) or absolute URL (for URL-sourced)
+        sourceType:
+          type: string
+          default: "upload"
+        sourceUrl:
+          type: ["string", "null"]
+        styleDescriptors:
+          type: array
+          items:
+            type: string
+        recreatedItems:
+          type: array
+          items:
+            $ref: "#/components/schemas/OutfitItem"
+        missingPieces:
+          type: array
+          items:
+            type: string
+        analysisExplanation:
+          type: ["string", "null"]
+        shoppingData:
+          nullable: true
+          allOf:
+            - $ref: "#/components/schemas/ShoppingAnalysis"
+        boardSummary:
+          nullable: true
+          allOf:
+            - $ref: "#/components/schemas/BoardSummary"
+        createdAt:
+          type: string
+          format: date-time
 
     StyleConceptNode:
       type: object

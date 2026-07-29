@@ -1,0 +1,387 @@
+/**
+ * Utilities for detecting URL source types and extracting primary images.
+ */
+
+import type { InspirationSourceType } from "@workspace/db";
+
+const SHOPPING_DOMAINS = [
+  "asos.com",
+  "zara.com",
+  "net-a-porter.com",
+  "mango.com",
+  "hm.com",
+  "nordstrom.com",
+  "farfetch.com",
+  "matchesfashion.com",
+  "mytheresa.com",
+  "revolve.com",
+  "ssense.com",
+  "shopbop.com",
+  "reiss.com",
+  "cos.com",
+  "arket.com",
+  "stories.com",
+  "uniqlo.com",
+  "urbanoutfitters.com",
+  "freepeople.com",
+  "anthropologie.com",
+  "topshop.com",
+  "prettylittlething.com",
+  "boohoo.com",
+  "shein.com",
+  "depop.com",
+  "vestiairecollective.com",
+  "therealreal.com",
+];
+
+/**
+ * Returns true when the hostname matches a domain exactly or as a subdomain.
+ * Strict suffix check — prevents "evil-asos.com" from matching "asos.com".
+ */
+function hostMatchesDomain(host: string, domain: string): boolean {
+  return host === domain || host.endsWith("." + domain);
+}
+
+// ── SSRF protection ───────────────────────────────────────────────────────────
+//
+// Blocks outbound fetches to loopback, RFC-1918, link-local, ULA, and
+// metadata-service addresses expressed as any IP literal form, including:
+//   • Full IPv4: 127.0.0.1, 10.0.0.1, 192.168.1.1
+//   • Short IPv4: 127.1 (== 127.0.0.1), 2130706433 (== 127.0.0.1)
+//   • Hex IPv4:  0x7f000001
+//   • IPv6 with WHATWG brackets: [::1], [::ffff:127.0.0.1], [fe80::1]
+//   • IPv6-mapped IPv4 in both dotted and hex-pair forms
+//   • ULA (fc00::/7) and link-local (fe80::/10)
+
+/** Check a full dotted-quad IPv4 address (all 4 octets, decimal). */
+function isBlockedIPv4(a: number, b: number, c: number, d: number): boolean {
+  if ([a, b, c, d].some((x) => x < 0 || x > 255 || !Number.isInteger(x))) return true;
+  if (a === 127) return true;                        // loopback 127.0.0.0/8
+  if (a === 10) return true;                         // RFC-1918 10.0.0.0/8
+  if (a === 192 && b === 168) return true;           // RFC-1918 192.168.0.0/16
+  if (a === 172 && b >= 16 && b <= 31) return true;  // RFC-1918 172.16.0.0/12
+  if (a === 169 && b === 254) return true;           // link-local / metadata
+  if (a === 0) return true;                          // unspecified 0.0.0.0/8
+  if (a === 100 && b >= 64 && b <= 127) return true; // RFC-6598 shared
+  return false;
+}
+
+/** Expand any decimal IPv4 form (1–4 parts) and check if it's blocked. */
+function isBlockedDecimalIPv4Parts(parts: string[]): boolean {
+  const nums = parts.map((p) => parseInt(p, 10));
+  if (nums.some((n) => isNaN(n) || n < 0)) return true;
+  let a: number, b: number, c: number, d: number;
+  if (nums.length === 4) {
+    [a, b, c, d] = nums;
+  } else if (nums.length === 3) {
+    // a.b.X — X is 16-bit, fills c+d
+    [a, b] = nums;
+    c = (nums[2] >> 8) & 0xff;
+    d = nums[2] & 0xff;
+  } else if (nums.length === 2) {
+    // a.X — X is 24-bit, fills b+c+d
+    a = nums[0];
+    b = (nums[1] >> 16) & 0xff;
+    c = (nums[1] >> 8) & 0xff;
+    d = nums[1] & 0xff;
+  } else {
+    // Single 32-bit number
+    const n = nums[0] >>> 0;
+    a = (n >> 24) & 0xff;
+    b = (n >> 16) & 0xff;
+    c = (n >> 8) & 0xff;
+    d = n & 0xff;
+  }
+  return isBlockedIPv4(a, b, c, d);
+}
+
+/** Check a bare IPv6 address (no brackets). */
+function isBlockedIPv6(bare: string): boolean {
+  const lc = bare.toLowerCase();
+
+  // Loopback ::1
+  if (lc === "::1") return true;
+  // Unspecified ::
+  if (lc === "::" || lc === "0:0:0:0:0:0:0:0") return true;
+
+  // IPv6-mapped IPv4: ::ffff:a.b.c.d  or  ::a.b.c.d  (older mapped form)
+  const mappedDotted = lc.match(/^::(?:ffff:)?(\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3})$/);
+  if (mappedDotted) {
+    return isBlockedDecimalIPv4Parts(mappedDotted[1].split("."));
+  }
+
+  // IPv6-mapped IPv4 hex-pair form: ::ffff:HHHH:HHHH  (e.g. ::ffff:7f00:0001)
+  const mappedHex = lc.match(/^::ffff:([0-9a-f]{1,4}):([0-9a-f]{1,4})$/);
+  if (mappedHex) {
+    const hi = parseInt(mappedHex[1], 16);
+    const lo = parseInt(mappedHex[2], 16);
+    return isBlockedIPv4((hi >> 8) & 0xff, hi & 0xff, (lo >> 8) & 0xff, lo & 0xff);
+  }
+
+  // IPv4-compatible (legacy, no ffff prefix): ::HHHH:HHHH
+  // WHATWG normalises ::127.0.0.1 → ::7f00:1, so we must check this form too.
+  const compatHex = lc.match(/^::([0-9a-f]{1,4}):([0-9a-f]{1,4})$/);
+  if (compatHex) {
+    const hi = parseInt(compatHex[1], 16);
+    const lo = parseInt(compatHex[2], 16);
+    return isBlockedIPv4((hi >> 8) & 0xff, hi & 0xff, (lo >> 8) & 0xff, lo & 0xff);
+  }
+
+  // Link-local: fe80::/10  (fe80–febf)
+  if (/^fe[89ab]/i.test(lc)) return true;
+  // ULA: fc00::/7  (fc00–fdff)
+  if (/^f[cd]/i.test(lc)) return true;
+  // Loopback full form
+  if (/^0{0,4}:0{0,4}:0{0,4}:0{0,4}:0{0,4}:0{0,4}:0{0,4}:0*1$/.test(lc)) return true;
+
+  return false;
+}
+
+/**
+ * Returns true when `raw` is safe to fetch externally.
+ * Blocks all private/loopback/link-local/ULA IP literals; requires http(s).
+ */
+function isSafeExternalUrl(raw: string): boolean {
+  let u: URL;
+  try {
+    u = new URL(raw);
+  } catch {
+    return false;
+  }
+
+  if (u.protocol !== "http:" && u.protocol !== "https:") return false;
+
+  const host = u.hostname.toLowerCase();
+
+  // localhost
+  if (host === "localhost") return false;
+
+  // IPv6 literal — WHATWG URL wraps them in brackets
+  if (host.startsWith("[") && host.endsWith("]")) {
+    return !isBlockedIPv6(host.slice(1, -1));
+  }
+
+  // Hex IPv4: 0x7f000001
+  if (/^0x[0-9a-f]+$/i.test(host)) {
+    const n = parseInt(host, 16);
+    if (isNaN(n)) return false;
+    return !isBlockedIPv4((n >> 24) & 0xff, (n >> 16) & 0xff, (n >> 8) & 0xff, n & 0xff);
+  }
+
+  // Octal IPv4 segment: starts with leading zero digit
+  if (/^0\d/.test(host)) return false;
+
+  // Decimal IPv4 (1–4 dot-separated parts, all digits)
+  if (/^[\d.]+$/.test(host)) {
+    return !isBlockedDecimalIPv4Parts(host.split("."));
+  }
+
+  // Raw IPv6 without brackets (non-WHATWG parsers or direct calls)
+  if (host.includes(":")) return !isBlockedIPv6(host);
+
+  return true;
+}
+
+const FETCH_HEADERS = {
+  "User-Agent":
+    "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36",
+  Accept: "text/html,application/xhtml+xml,application/xml;q=0.9,image/webp,*/*;q=0.8",
+  "Accept-Language": "en-US,en;q=0.9",
+};
+
+// ── Safe fetch (redirect-aware SSRF protection) ───────────────────────────────
+
+const MAX_REDIRECTS = 5;
+const REDIRECT_STATUSES = new Set([301, 302, 303, 307, 308]);
+
+/**
+ * Drop-in replacement for `fetch` that validates every redirect hop with
+ * `isSafeExternalUrl` before following it, preventing open-redirect SSRF.
+ * Uses `redirect:"manual"` so each Location header is inspected explicitly.
+ */
+async function safeFetch(url: string, options: RequestInit = {}): Promise<Response> {
+  let currentUrl = url;
+
+  for (let hop = 0; hop <= MAX_REDIRECTS; hop++) {
+    if (!isSafeExternalUrl(currentUrl)) {
+      throw new Error(`SSRF guard: blocked destination "${currentUrl}"`);
+    }
+
+    const resp = await fetch(currentUrl, { ...options, redirect: "manual" });
+
+    if (!REDIRECT_STATUSES.has(resp.status)) {
+      // Not a redirect — return the response as-is
+      return resp;
+    }
+
+    const location = resp.headers.get("location");
+    if (!location) return resp; // No Location header; return the 3xx response
+
+    // Resolve relative Location values against the current URL
+    currentUrl = new URL(location, currentUrl).toString();
+  }
+
+  throw new Error(`SSRF guard: too many redirects (>${MAX_REDIRECTS})`);
+}
+
+export function detectUrlType(url: string): InspirationSourceType | "unknown" {
+  try {
+    const u = new URL(url);
+    const host = u.hostname.replace(/^www\./, "");
+
+    if (host === "pinterest.com" || host.endsWith(".pinterest.com")) {
+      const parts = u.pathname.split("/").filter(Boolean);
+      if (parts[0] === "pin") return "pinterest_pin";
+      // board: /username/boardname/ — at least 2 non-empty path segments
+      if (parts.length >= 2) return "pinterest_board";
+    }
+
+    if (host === "instagram.com" || host === "instagr.am") {
+      return "instagram";
+    }
+
+    if (host === "tiktok.com" || host === "vm.tiktok.com" || host === "vt.tiktok.com") {
+      return "tiktok";
+    }
+
+    if (SHOPPING_DOMAINS.some((d) => hostMatchesDomain(host, d))) {
+      return "shopping";
+    }
+
+    return "unknown";
+  } catch {
+    return "unknown";
+  }
+}
+
+/** Extract og:image from any web page */
+export async function fetchOgImage(url: string): Promise<string | null> {
+  if (!isSafeExternalUrl(url)) return null;
+  try {
+    const res = await safeFetch(url, {
+      headers: FETCH_HEADERS,
+      signal: AbortSignal.timeout(10_000),
+    });
+    if (!res.ok) return null;
+    const html = await res.text();
+
+    // og:image (preferred)
+    const ogMatch =
+      html.match(/<meta[^>]+property=["']og:image["'][^>]+content=["']([^"']+)["']/i) ??
+      html.match(/<meta[^>]+content=["']([^"']+)["'][^>]+property=["']og:image["']/i);
+    if (ogMatch?.[1]) return ogMatch[1];
+
+    // twitter:image fallback
+    const twitterMatch =
+      html.match(/<meta[^>]+name=["']twitter:image["'][^>]+content=["']([^"']+)["']/i) ??
+      html.match(/<meta[^>]+content=["']([^"']+)["'][^>]+name=["']twitter:image["']/i);
+    if (twitterMatch?.[1]) return twitterMatch[1];
+
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+/** TikTok oEmbed → thumbnail_url */
+export async function fetchTikTokThumbnail(url: string): Promise<string | null> {
+  if (!isSafeExternalUrl(url)) return null;
+  try {
+    const apiUrl = `https://www.tiktok.com/oembed?url=${encodeURIComponent(url)}`;
+    const res = await safeFetch(apiUrl, { signal: AbortSignal.timeout(8_000) });
+    if (!res.ok) return null;
+    const json = (await res.json()) as { thumbnail_url?: string };
+    return json.thumbnail_url ?? null;
+  } catch {
+    return null;
+  }
+}
+
+/** Instagram oEmbed → thumbnail_url (works for public posts) */
+export async function fetchInstagramThumbnail(url: string): Promise<string | null> {
+  if (!isSafeExternalUrl(url)) return null;
+  try {
+    const apiUrl = `https://api.instagram.com/oembed/?url=${encodeURIComponent(url)}`;
+    const res = await safeFetch(apiUrl, { signal: AbortSignal.timeout(8_000) });
+    if (!res.ok) return null;
+    const json = (await res.json()) as { thumbnail_url?: string };
+    return json.thumbnail_url ?? null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * For Pinterest boards: fetch the board page and extract up to `limit` pin image URLs.
+ * Pinterest embeds pin images in the page HTML from i.pinimg.com.
+ */
+export async function fetchPinterestBoardImages(
+  url: string,
+  limit = 12,
+): Promise<string[]> {
+  if (!isSafeExternalUrl(url)) return [];
+  try {
+    const res = await safeFetch(url, {
+      headers: FETCH_HEADERS,
+      signal: AbortSignal.timeout(12_000),
+    });
+    if (!res.ok) return [];
+    const html = await res.text();
+
+    // Extract unique pinimg.com image URLs
+    const matches = [
+      ...html.matchAll(/https:\/\/i\.pinimg\.com\/[^"'\s\\]+\.(?:jpg|jpeg|png|webp)/gi),
+    ];
+    const unique = [...new Set(matches.map((m) => m[0]))];
+
+    // Prefer larger sizes — filter for 736x or originals over tiny thumbnails
+    const preferLarger = unique.filter(
+      (u) => u.includes("/736x/") || u.includes("/originals/") || u.includes("/474x/"),
+    );
+    const chosen = (preferLarger.length >= 4 ? preferLarger : unique).slice(0, limit);
+    return chosen;
+  } catch {
+    return [];
+  }
+}
+
+/** Download an image URL and return base64 + content type */
+export async function fetchImageAsBase64(
+  imageUrl: string,
+): Promise<{ base64: string; contentType: string } | null> {
+  if (!isSafeExternalUrl(imageUrl)) return null;
+  try {
+    const res = await safeFetch(imageUrl, {
+      headers: { ...FETCH_HEADERS, Accept: "image/*" },
+      signal: AbortSignal.timeout(15_000),
+    });
+    if (!res.ok) return null;
+    const contentType = res.headers.get("content-type") ?? "image/jpeg";
+    const arrayBuffer = await res.arrayBuffer();
+    const base64 = Buffer.from(arrayBuffer).toString("base64");
+    return { base64, contentType };
+  } catch {
+    return null;
+  }
+}
+
+/** Resolve the primary image for a URL based on its detected type */
+export async function resolvePrimaryImage(
+  url: string,
+  type: InspirationSourceType,
+): Promise<string | null> {
+  switch (type) {
+    case "tiktok": {
+      const thumb = await fetchTikTokThumbnail(url);
+      return thumb ?? fetchOgImage(url);
+    }
+    case "instagram": {
+      const thumb = await fetchInstagramThumbnail(url);
+      return thumb ?? fetchOgImage(url);
+    }
+    case "pinterest_pin":
+    case "shopping":
+    default:
+      return fetchOgImage(url);
+  }
+}

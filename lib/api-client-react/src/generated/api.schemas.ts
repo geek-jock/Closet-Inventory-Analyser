@@ -402,6 +402,80 @@ export interface PinterestAnalysisResult {
   explanation: string;
 }
 
+export interface UrlAnalysisInput {
+  /** URL to analyse (Pinterest, Instagram, TikTok, or shopping site) */
+  url: string;
+}
+
+export interface BoardSummary {
+  pinCount: number;
+  analysedCount: number;
+  recurringConcepts: string[];
+  topMatchingItemIds: number[];
+  explanation: string;
+}
+
+export interface ShoppingAnalysis {
+  /** @nullable */
+  productName?: string | null;
+  /** @nullable */
+  brand?: string | null;
+  /** @nullable */
+  category?: string | null;
+  /** 0-100 score of how well this item integrates with the wardrobe */
+  compatibilityScore: number;
+  /** Estimated new outfit combinations this item would enable */
+  newOutfitCount: number;
+  /** 0-100 alignment with user's established style concepts */
+  styleAlignmentScore: number;
+  /** Wardrobe item IDs that pair best with this product */
+  bestPairingItemIds: number[];
+  explanation: string;
+}
+
+export type UrlAnalysisResultSourceType = typeof UrlAnalysisResultSourceType[keyof typeof UrlAnalysisResultSourceType];
+
+
+export const UrlAnalysisResultSourceType = {
+  shopping: 'shopping',
+  pinterest_pin: 'pinterest_pin',
+  pinterest_board: 'pinterest_board',
+  instagram: 'instagram',
+  tiktok: 'tiktok',
+} as const;
+
+export interface UrlAnalysisResult {
+  referenceId: number;
+  sourceType: UrlAnalysisResultSourceType;
+  sourceUrl: string;
+  imageUrl: string;
+  styleDescriptors: string[];
+  contexts?: string[];
+  recreatedItems?: OutfitItem[];
+  missingPieces?: string[];
+  /** @nullable */
+  explanation?: string | null;
+  shoppingData?: ShoppingAnalysis | null;
+  boardSummary?: BoardSummary | null;
+}
+
+export interface InspirationReference {
+  id: number;
+  /** Storage path (for uploads) or absolute URL (for URL-sourced) */
+  imageUrl: string;
+  sourceType: string;
+  /** @nullable */
+  sourceUrl?: string | null;
+  styleDescriptors?: string[];
+  recreatedItems?: OutfitItem[];
+  missingPieces?: string[];
+  /** @nullable */
+  analysisExplanation?: string | null;
+  shoppingData?: ShoppingAnalysis | null;
+  boardSummary?: BoardSummary | null;
+  createdAt: string;
+}
+
 export type StyleConceptNodeType = typeof StyleConceptNodeType[keyof typeof StyleConceptNodeType];
 
 

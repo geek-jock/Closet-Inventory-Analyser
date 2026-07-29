@@ -27,6 +27,7 @@ import type {
   ExtractedAttributes,
   GetRecentOutfitHistoryParams,
   HealthStatus,
+  InspirationReference,
   ListSavedOutfitsParams,
   ListWardrobeItemsParams,
   MatchPieceInput,
@@ -48,6 +49,8 @@ import type {
   StyleProfile,
   UploadUrlRequest,
   UploadUrlResponse,
+  UrlAnalysisInput,
+  UrlAnalysisResult,
   UserPreferences,
   UserPreferencesInput,
   WardrobeInsights,
@@ -1862,6 +1865,225 @@ export const useReprocessWardrobeImage = <TError = ErrorType<ErrorEnvelope>,
         TContext
       > => {
       return useMutation(getReprocessWardrobeImageMutationOptions(options));
+    }
+
+export const getAnalyzeInspirationUrlUrl = () => {
+
+
+
+
+  return `/api/inspiration/analyze-url`
+}
+
+/**
+ * @summary Analyse a URL from Pinterest, Instagram, TikTok, or a shopping site
+ */
+export const analyzeInspirationUrl = async (urlAnalysisInput: UrlAnalysisInput, options?: RequestInit): Promise<UrlAnalysisResult> => {
+
+  return customFetch<UrlAnalysisResult>(getAnalyzeInspirationUrlUrl(),
+  {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...options?.headers },
+    body: JSON.stringify(urlAnalysisInput)
+  }
+);}
+
+
+
+
+
+export const getAnalyzeInspirationUrlMutationOptions = <TError = ErrorType<ErrorEnvelope>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof analyzeInspirationUrl>>, TError,{data: BodyType<UrlAnalysisInput>}, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof analyzeInspirationUrl>>, TError,{data: BodyType<UrlAnalysisInput>}, TContext> => {
+
+const mutationKey = ['analyzeInspirationUrl'];
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof analyzeInspirationUrl>>, {data: BodyType<UrlAnalysisInput>}> = (props) => {
+          const {data} = props ?? {};
+
+          return  analyzeInspirationUrl(data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type AnalyzeInspirationUrlMutationResult = NonNullable<Awaited<ReturnType<typeof analyzeInspirationUrl>>>
+    export type AnalyzeInspirationUrlMutationBody = BodyType<UrlAnalysisInput>
+    export type AnalyzeInspirationUrlMutationError = ErrorType<ErrorEnvelope>
+
+    /**
+ * @summary Analyse a URL from Pinterest, Instagram, TikTok, or a shopping site
+ */
+export const useAnalyzeInspirationUrl = <TError = ErrorType<ErrorEnvelope>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof analyzeInspirationUrl>>, TError,{data: BodyType<UrlAnalysisInput>}, TContext>, request?: SecondParameter<typeof customFetch>}
+ ): UseMutationResult<
+        Awaited<ReturnType<typeof analyzeInspirationUrl>>,
+        TError,
+        {data: BodyType<UrlAnalysisInput>},
+        TContext
+      > => {
+      return useMutation(getAnalyzeInspirationUrlMutationOptions(options));
+    }
+
+export const getListInspirationsUrl = () => {
+
+
+
+
+  return `/api/inspiration`
+}
+
+/**
+ * @summary List all saved inspirations (image uploads and URL-sourced) for the current user
+ */
+export const listInspirations = async ( options?: RequestInit): Promise<InspirationReference[]> => {
+
+  return customFetch<InspirationReference[]>(getListInspirationsUrl(),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getListInspirationsQueryKey = () => {
+    return [
+    `/api/inspiration`
+    ] as const;
+    }
+
+
+export const getListInspirationsQueryOptions = <TData = Awaited<ReturnType<typeof listInspirations>>, TError = ErrorType<ErrorEnvelope>>( options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof listInspirations>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getListInspirationsQueryKey();
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof listInspirations>>> = ({ signal }) => listInspirations({ signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof listInspirations>>, TError, TData> & { queryKey: QueryKey }
+}
+
+export type ListInspirationsQueryResult = NonNullable<Awaited<ReturnType<typeof listInspirations>>>
+export type ListInspirationsQueryError = ErrorType<ErrorEnvelope>
+
+
+/**
+ * @summary List all saved inspirations (image uploads and URL-sourced) for the current user
+ */
+
+export function useListInspirations<TData = Awaited<ReturnType<typeof listInspirations>>, TError = ErrorType<ErrorEnvelope>>(
+  options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof listInspirations>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+
+ ):  UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+
+  const queryOptions = getListInspirationsQueryOptions(options)
+
+  const query = useQuery(queryOptions) as  UseQueryResult<TData, TError> & { queryKey: QueryKey };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+
+export const getDeleteInspirationUrl = (id: number,) => {
+
+
+
+
+  return `/api/inspiration/${id}`
+}
+
+/**
+ * @summary Delete an inspiration entry
+ */
+export const deleteInspiration = async (id: number, options?: RequestInit): Promise<void> => {
+
+  return customFetch<void>(getDeleteInspirationUrl(id),
+  {
+    ...options,
+    method: 'DELETE'
+
+
+  }
+);}
+
+
+
+
+
+export const getDeleteInspirationMutationOptions = <TError = ErrorType<ErrorEnvelope>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof deleteInspiration>>, TError,{id: number}, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof deleteInspiration>>, TError,{id: number}, TContext> => {
+
+const mutationKey = ['deleteInspiration'];
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof deleteInspiration>>, {id: number}> = (props) => {
+          const {id} = props ?? {};
+
+          return  deleteInspiration(id,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type DeleteInspirationMutationResult = NonNullable<Awaited<ReturnType<typeof deleteInspiration>>>
+
+    export type DeleteInspirationMutationError = ErrorType<ErrorEnvelope>
+
+    /**
+ * @summary Delete an inspiration entry
+ */
+export const useDeleteInspiration = <TError = ErrorType<ErrorEnvelope>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof deleteInspiration>>, TError,{id: number}, TContext>, request?: SecondParameter<typeof customFetch>}
+ ): UseMutationResult<
+        Awaited<ReturnType<typeof deleteInspiration>>,
+        TError,
+        {id: number},
+        TContext
+      > => {
+      return useMutation(getDeleteInspirationMutationOptions(options));
     }
 
 export const getGetStyleProfileUrl = () => {
