@@ -1,0 +1,392 @@
+Here's how I'd spec this feature for the PRD. I'd actually treat it as one of the core systems of the application rather than just another page.
+
+---
+
+# Feature Specification: Style Knowledge Graph (Style Library)
+
+## Overview
+
+The Style Knowledge Graph is the AI's long-term memory and understanding of the user's taste.
+
+Unlike Pinterest boards or folders, every piece of inspiration is transformed into a connected graph of relationships between clothing, concepts, contexts, aesthetics, and the user's wardrobe.
+
+This system continuously evolves as the user saves more inspiration and interacts with AI recommendations.
+
+---
+
+# Product Goal
+
+The purpose of the Style Knowledge Graph is to answer questions such as:
+
+* What style am I naturally gravitating towards?
+* Can I recreate this look using clothes I already own?
+* What single purchase would unlock the most outfits?
+* What themes consistently appear across my inspiration?
+* How has my style evolved over time?
+
+The graph exists to improve outfit recommendations, wardrobe insights, and future purchase suggestions.
+
+---
+
+# Design Principles
+
+### No folders
+
+Users should never manually organise inspiration into boards or collections.
+
+Instead, the AI automatically creates relationships between inspirations.
+
+---
+
+### Every inspiration becomes structured knowledge
+
+The system should never simply save an image or URL.
+
+Every inspiration should be analysed into reusable concepts.
+
+---
+
+### Relationships over categories
+
+The graph is built from relationships between objects rather than hierarchical folders.
+
+Everything can connect to everything else.
+
+---
+
+# Supported Inputs
+
+The user may add inspiration through:
+
+* Pinterest Pin URL
+* Pinterest Board URL
+* Shopping Product URL
+* Instagram Post URL (future)
+* TikTok URL (future)
+* Uploaded image
+* Screenshot
+
+---
+
+# Processing Pipeline
+
+When a new inspiration is added:
+
+### Step 1
+
+Fetch media and metadata.
+
+---
+
+### Step 2
+
+Analyse image(s) using AI Vision.
+
+Extract:
+
+* clothing pieces
+* colours
+* silhouettes
+* proportions
+* fabrics
+* textures
+* layering
+* accessories
+* footwear
+* weather suitability
+* occasion
+* formality
+
+---
+
+### Step 3
+
+Generate semantic concepts.
+
+Examples:
+
+* Minimal
+* Soft Tailoring
+* Quiet Luxury
+* Museum Date
+* Feminine
+* Structured
+* Relaxed
+* Scandinavian
+
+These become graph nodes.
+
+---
+
+### Step 4
+
+Compare against wardrobe.
+
+Determine:
+
+* exact matches
+* visually similar pieces
+* substitute pieces
+* missing items
+
+---
+
+### Step 5
+
+Create graph relationships.
+
+---
+
+# Graph Node Types
+
+## Inspiration Node
+
+Represents one saved Pinterest pin, shopping item or uploaded image.
+
+Properties:
+
+* image
+* source URL
+* title
+* date added
+* AI summary
+
+---
+
+## Clothing Item Node
+
+Represents one owned clothing item.
+
+Properties:
+
+* category
+* metadata
+* AI embedding
+* image
+
+---
+
+## Outfit Node
+
+Represents either:
+
+* AI-generated outfit
+* user-saved outfit
+* inspiration outfit
+
+---
+
+## Style Concept Node
+
+Examples:
+
+* Quiet Luxury
+* Soft Tailoring
+* Minimal
+* Feminine
+* Romantic
+* Modern Classic
+
+These are generated automatically.
+
+---
+
+## Context Node
+
+Examples:
+
+* Museum
+* Work
+* Brunch
+* Date Night
+* Airport
+* Walking
+* Summer
+* Humid Weather
+
+---
+
+## Attribute Node
+
+Examples:
+
+* Linen
+* Sleeveless
+* White
+* Gold
+* Midi
+* Structured
+
+---
+
+# Relationship Types
+
+The graph should support relationships such as:
+
+### Inspiration → contains → Clothing Piece
+
+### Clothing Piece → similar_to → Owned Clothing
+
+### Inspiration → represents → Style Concept
+
+### Inspiration → suitable_for → Context
+
+### Clothing Item → works_with → Clothing Item
+
+### Clothing Item → appears_in → Outfit
+
+### Style Concept → frequently_occurs_with → Style Concept
+
+### Shopping Item → missing_from → Wardrobe
+
+### Shopping Item → compatible_with → Wardrobe
+
+### User Feedback → strengthens → Relationship
+
+---
+
+# AI Style Understanding
+
+The style profile is **not stored as a static profile.**
+
+Instead, it is generated dynamically from the graph.
+
+For example:
+
+Current dominant concepts:
+
+* Minimal
+* Feminine
+* Soft Tailows
+* Neutral Palette
+
+Emerging concepts:
+
+* Relaxed tailoring
+* Ballet-inspired styling
+
+Declining concepts:
+
+* Oversized streetwear
+
+No manual editing required.
+
+---
+
+# Inspiration Matching
+
+When a Pinterest outfit is analysed:
+
+The AI should determine:
+
+### Which owned items can recreate this outfit?
+
+### Which owned items are visually similar?
+
+### Which concepts are already represented?
+
+### Which pieces are genuinely missing?
+
+The recommendation should explain its reasoning.
+
+Example:
+
+> You already own pieces that recreate approximately 80% of this outfit. The remaining difference is primarily the structured cream cardigan, which appears in many of your saved inspirations.
+
+---
+
+# Shopping Intelligence
+
+When analysing a shopping link:
+
+The AI should calculate:
+
+Similarity to user's inspiration.
+
+Compatibility with owned wardrobe.
+
+Estimated number of new outfit combinations.
+
+Relationship to dominant style concepts.
+
+Overlap with existing wardrobe.
+
+Instead of:
+
+> Add to wishlist
+
+The AI explains:
+
+> This item aligns strongly with your saved inspiration and would create approximately 22 new outfit combinations using your current wardrobe.
+
+---
+
+# Search
+
+Search should traverse the graph instead of matching keywords.
+
+Example queries:
+
+"I want something like this."
+
+"Show me museum outfits."
+
+"Show inspirations with linen."
+
+"Show outfits that use my black skirt."
+
+"Find inspiration similar to this cardigan."
+
+"What concepts connect these three pins?"
+
+---
+
+# Recommendation Engine Integration
+
+The Style Knowledge Graph should influence every outfit recommendation.
+
+When generating outfits, the AI considers:
+
+* Daily context
+* Weather
+* User wardrobe
+* Previously accepted outfits
+* Style graph
+* Inspiration graph
+* Similar Pinterest looks
+* Feedback history
+
+The graph is treated as equal in importance to the wardrobe itself.
+
+---
+
+# Future Capabilities
+
+The graph architecture should support future features without requiring schema changes.
+
+Examples include:
+
+* Automatic trend detection
+* Seasonal style evolution
+* Capsule wardrobe generation
+* Purchase impact analysis
+* Wardrobe gap detection
+* AI style coaching
+* Outfit similarity search
+* Visual semantic search
+* Mood-based outfit generation
+
+---
+
+# Engineering Notes
+
+**Do not model inspiration as folders or collections.**
+
+Treat the entire system as a property graph where:
+
+* Nodes represent entities (clothing, inspiration, outfits, concepts, contexts, attributes).
+* Edges represent semantic relationships with optional weights and confidence scores.
+* Every new piece of inspiration strengthens, creates, or weakens relationships.
+* AI recommendations should query the graph rather than relying solely on tags or filters.
+
+This graph is the application's primary intelligence layer and should continuously evolve as the user adds inspiration, saves outfits, wears clothing, and provides feedback. It is the foundation of the user's living style model.
