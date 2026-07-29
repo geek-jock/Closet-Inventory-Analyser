@@ -394,10 +394,48 @@ export interface PinterestAnalysisInput {
 export interface PinterestAnalysisResult {
   referenceId: number;
   styleDescriptors: string[];
+  /** Occasion/setting tags extracted from the inspiration image */
+  contexts?: string[];
   recreatedItems?: OutfitItem[];
   /** Descriptions of clothing needed to complete the recreation */
   missingPieces: string[];
   explanation: string;
+}
+
+export type StyleConceptNodeType = typeof StyleConceptNodeType[keyof typeof StyleConceptNodeType];
+
+
+export const StyleConceptNodeType = {
+  concept: 'concept',
+  context: 'context',
+  attribute: 'attribute',
+} as const;
+
+export type StyleConceptNodeTrend = typeof StyleConceptNodeTrend[keyof typeof StyleConceptNodeTrend];
+
+
+export const StyleConceptNodeTrend = {
+  growing: 'growing',
+  stable: 'stable',
+  declining: 'declining',
+} as const;
+
+export interface StyleConceptNode {
+  id: number;
+  name: string;
+  type: StyleConceptNodeType;
+  occurrenceCount: number;
+  trend: StyleConceptNodeTrend;
+  /** Object storage paths for example inspiration images */
+  exampleImages: string[];
+  lastSeenAt: string;
+}
+
+export interface StyleProfile {
+  /** Ranked style aesthetic concepts */
+  concepts: StyleConceptNode[];
+  /** Ranked occasion/setting contexts */
+  contexts: StyleConceptNode[];
 }
 
 export interface UserPreferences {

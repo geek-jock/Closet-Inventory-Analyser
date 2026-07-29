@@ -45,6 +45,7 @@ import type {
   SavedOutfit,
   SavedOutfitInput,
   SavedOutfitUpdate,
+  StyleProfile,
   UploadUrlRequest,
   UploadUrlResponse,
   UserPreferences,
@@ -1862,6 +1863,83 @@ export const useReprocessWardrobeImage = <TError = ErrorType<ErrorEnvelope>,
       > => {
       return useMutation(getReprocessWardrobeImageMutationOptions(options));
     }
+
+export const getGetStyleProfileUrl = () => {
+
+
+
+
+  return `/api/style/profile`
+}
+
+/**
+ * @summary Get the user's dynamic style profile derived from the knowledge graph
+ */
+export const getStyleProfile = async ( options?: RequestInit): Promise<StyleProfile> => {
+
+  return customFetch<StyleProfile>(getGetStyleProfileUrl(),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getGetStyleProfileQueryKey = () => {
+    return [
+    `/api/style/profile`
+    ] as const;
+    }
+
+
+export const getGetStyleProfileQueryOptions = <TData = Awaited<ReturnType<typeof getStyleProfile>>, TError = ErrorType<ErrorEnvelope>>( options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getStyleProfile>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getGetStyleProfileQueryKey();
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof getStyleProfile>>> = ({ signal }) => getStyleProfile({ signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getStyleProfile>>, TError, TData> & { queryKey: QueryKey }
+}
+
+export type GetStyleProfileQueryResult = NonNullable<Awaited<ReturnType<typeof getStyleProfile>>>
+export type GetStyleProfileQueryError = ErrorType<ErrorEnvelope>
+
+
+/**
+ * @summary Get the user's dynamic style profile derived from the knowledge graph
+ */
+
+export function useGetStyleProfile<TData = Awaited<ReturnType<typeof getStyleProfile>>, TError = ErrorType<ErrorEnvelope>>(
+  options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getStyleProfile>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+
+ ):  UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+
+  const queryOptions = getGetStyleProfileQueryOptions(options)
+
+  const query = useQuery(queryOptions) as  UseQueryResult<TData, TError> & { queryKey: QueryKey };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
 
 export const getGetUserPreferencesUrl = () => {
 

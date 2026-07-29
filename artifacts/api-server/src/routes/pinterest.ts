@@ -1,6 +1,6 @@
 import { Router, type IRouter } from "express";
 import { eq, and } from "drizzle-orm";
-import { db, pinterestReferencesTable, wardrobeItemsTable } from "@workspace/db";
+import { db, pinterestReferencesTable, wardrobeItemsTable, styleConceptNodesTable, styleGraphEdgesTable } from "@workspace/db";
 import { requireAuth, getUserId } from "../lib/auth";
 import { AnalyzePinterestImageBody, DeletePinterestReferenceParams } from "@workspace/api-zod";
 import { openai } from "@workspace/integrations-openai-ai-server";
@@ -136,6 +136,7 @@ router.post("/pinterest/analyze", requireAuth, async (req, res): Promise<void> =
   // ── OpenAI Vision: analyse + recreate in one call ──
   let aiData: {
     styleDescriptors?: string[];
+    contexts?: string[];
     recreatedItems?: Array<{ wardrobeItemId: number; role: string }>;
     missingPieces?: string[];
     explanation?: string;
@@ -171,6 +172,7 @@ router.post("/pinterest/analyze", requireAuth, async (req, res): Promise<void> =
 Return JSON:
 {
   "styleDescriptors": ["3-6 style tags describing the look's aesthetic, e.g. 'casual chic', 'monochrome', 'minimalist'"],
+  "contexts": ["1-4 occasion or setting tags for this look, e.g. 'Museum', 'Brunch', 'Work', 'Date Night', 'Airport', 'Weekend'"],
   "recreatedItems": [
     { "wardrobeItemId": <id from list>, "role": "top|bottom|dress|shoes|outerwear|accessory" }
   ],
@@ -184,7 +186,8 @@ Rules:
 - recreatedItems must only use IDs from the provided wardrobe list
 - missingPieces should list specific items the user doesn't own that would complete the look (max 4)
 - If the wardrobe is empty, recreatedItems = [] and missingPieces should describe the full outfit needed
-- Keep styleDescriptors concise and fashion-forward`,
+- Keep styleDescriptors concise and fashion-forward
+- contexts should be specific occasion/setting labels, not style adjectives`,
             },
           ],
         },
@@ -216,11 +219,71 @@ Rules:
   const missingPieces = Array.isArray(aiData.missingPieces) ? aiData.missingPieces : [];
   const explanation = typeof aiData.explanation === "string" ? aiData.explanation : "";
 
+  const contexts = Array.isArray(aiData.contexts) ? aiData.contexts : [];
+
   // Update the stored reference with results
   await db
     .update(pinterestReferencesTable)
     .set({ styleDescriptors, recreatedItems, missingPieces, analysisExplanation: explanation })
     .where(eq(pinterestReferencesTable.id, ref.id));
+
+  // ── Upsert style concept + context nodes into the knowledge graph ──
+  const now = new Date();
+  const thirtyDaysAgo = new Date(now.getTime() - 30 * 24 * 60 * 60 * 1000);
+
+  const upsertNode = async (name: string, type: "concept" | "context") => {
+    const [existing] = await db
+      .select()
+      .from(styleConceptNodesTable)
+      .where(
+        and(
+          eq(styleConceptNodesTable.userId, userId),
+          eq(styleConceptNodesTable.name, name),
+          eq(styleConceptNodesTable.type, type),
+        )
+      )
+      .limit(1);
+
+    if (existing) {
+      // Reset recent window if it's older than 30 days
+      const needsWindowReset = new Date(existing.recentWindowStart) < thirtyDaysAgo;
+      await db
+        .update(styleConceptNodesTable)
+        .set({
+          occurrenceCount: existing.occurrenceCount + 1,
+          recentOccurrenceCount: needsWindowReset ? 1 : existing.recentOccurrenceCount + 1,
+          recentWindowStart: needsWindowReset ? now : existing.recentWindowStart,
+          lastSeenAt: now,
+        })
+        .where(eq(styleConceptNodesTable.id, existing.id));
+      return existing.id;
+    } else {
+      const [inserted] = await db
+        .insert(styleConceptNodesTable)
+        .values({ userId, name, type, occurrenceCount: 1, recentOccurrenceCount: 1, recentWindowStart: now, firstSeenAt: now, lastSeenAt: now })
+        .returning({ id: styleConceptNodesTable.id });
+      return inserted.id;
+    }
+  };
+
+  // Upsert all concept + context nodes, then create edges linking them to this inspiration
+  const conceptNodeIds = await Promise.all(styleDescriptors.map((d) => upsertNode(d, "concept")));
+  const contextNodeIds = await Promise.all(contexts.map((c) => upsertNode(c, "context")));
+
+  const edgesToInsert = [
+    ...conceptNodeIds.map((nodeId) => ({
+      userId, sourceType: "inspiration", sourceId: ref.id,
+      targetType: "concept_node", targetId: nodeId, relationship: "represents", weight: 1.0,
+    })),
+    ...contextNodeIds.map((nodeId) => ({
+      userId, sourceType: "inspiration", sourceId: ref.id,
+      targetType: "concept_node", targetId: nodeId, relationship: "suitable_for", weight: 1.0,
+    })),
+  ];
+
+  if (edgesToInsert.length > 0) {
+    await db.insert(styleGraphEdgesTable).values(edgesToInsert);
+  }
 
   // Populate wardrobe item details for the response
   const wardrobeMap = new Map(wardrobeItems.map((i) => [i.id, i]));
@@ -232,6 +295,7 @@ Rules:
   res.json({
     referenceId: ref.id,
     styleDescriptors,
+    contexts,
     recreatedItems: populatedRecreated,
     missingPieces,
     explanation,

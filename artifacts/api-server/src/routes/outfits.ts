@@ -1,6 +1,6 @@
 import { Router, type IRouter } from "express";
 import { eq, desc } from "drizzle-orm";
-import { db, recommendationHistoryTable, wardrobeItemsTable } from "@workspace/db";
+import { db, recommendationHistoryTable, wardrobeItemsTable, styleConceptNodesTable } from "@workspace/db";
 import { requireAuth, getUserId } from "../lib/auth";
 import {
   GenerateOutfitsBody,
@@ -73,6 +73,19 @@ router.post("/outfits/generate", requireAuth, async (req, res): Promise<void> =>
   const itemMap = new Map(items.map((i) => [i.id, i]));
   const itemDescriptions = items.map(describeItem);
 
+  // Fetch top 3 style concepts to bias suggestions toward the user's aesthetic
+  const topConcepts = await db
+    .select({ name: styleConceptNodesTable.name })
+    .from(styleConceptNodesTable)
+    .where(eq(styleConceptNodesTable.userId, userId))
+    .orderBy(desc(styleConceptNodesTable.occurrenceCount))
+    .limit(3);
+
+  const styleProfileHint =
+    topConcepts.length > 0
+      ? `\n\nUser's proven aesthetic (bias towards these styles): ${topConcepts.map((c) => c.name).join(", ")}`
+      : "";
+
   // ── OpenAI: extract context + generate outfits in one call ──
   let aiData: {
     extractedContext?: {
@@ -106,7 +119,7 @@ router.post("/outfits/generate", requireAuth, async (req, res): Promise<void> =>
         },
         {
           role: "user",
-          content: `Context: "${context}"
+          content: `Context: "${context}"${styleProfileHint}
 
 Wardrobe items (use ONLY these IDs — do not invent new ones):
 ${JSON.stringify(itemDescriptions)}

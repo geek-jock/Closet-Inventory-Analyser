@@ -24,6 +24,8 @@ tags:
     description: Object storage upload and serving
   - name: preferences
     description: User style preferences
+  - name: style
+    description: Style knowledge graph and profile
 paths:
   /healthz:
     get:
@@ -693,6 +695,26 @@ paths:
                 $ref: "#/components/schemas/ErrorEnvelope"
         "500":
           description: Background removal failed
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+
+  # ── Style Profile ────────────────────────────────────────────────────────
+  /style/profile:
+    get:
+      operationId: getStyleProfile
+      tags: [style]
+      summary: Get the user's dynamic style profile derived from the knowledge graph
+      responses:
+        "200":
+          description: Style profile with ranked concepts and contexts
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/StyleProfile"
+        "401":
+          description: Unauthorized
           content:
             application/json:
               schema:
@@ -1392,6 +1414,11 @@ components:
           type: array
           items:
             type: string
+        contexts:
+          type: array
+          items:
+            type: string
+          description: Occasion/setting tags extracted from the inspiration image
         recreatedItems:
           type: array
           items:
@@ -1403,6 +1430,46 @@ components:
           description: Descriptions of clothing needed to complete the recreation
         explanation:
           type: string
+
+    StyleConceptNode:
+      type: object
+      required: [id, name, type, occurrenceCount, trend, exampleImages, lastSeenAt]
+      properties:
+        id:
+          type: integer
+        name:
+          type: string
+        type:
+          type: string
+          enum: [concept, context, attribute]
+        occurrenceCount:
+          type: integer
+        trend:
+          type: string
+          enum: [growing, stable, declining]
+        exampleImages:
+          type: array
+          items:
+            type: string
+          description: Object storage paths for example inspiration images
+        lastSeenAt:
+          type: string
+          format: date-time
+
+    StyleProfile:
+      type: object
+      required: [concepts, contexts]
+      properties:
+        concepts:
+          type: array
+          items:
+            $ref: "#/components/schemas/StyleConceptNode"
+          description: Ranked style aesthetic concepts
+        contexts:
+          type: array
+          items:
+            $ref: "#/components/schemas/StyleConceptNode"
+          description: Ranked occasion/setting contexts
 
     # ── Preferences ──────────────────────────────────────────────────────────
     UserPreferences:

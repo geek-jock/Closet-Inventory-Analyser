@@ -860,6 +860,7 @@ export const analyzePinterestImageResponseRecreatedItemsItemWardrobeItemWornCoun
 export const AnalyzePinterestImageResponse = zod.object({
   "referenceId": zod.number(),
   "styleDescriptors": zod.array(zod.string()),
+  "contexts": zod.array(zod.string()).optional().describe('Occasion\/setting tags extracted from the inspiration image'),
   "recreatedItems": zod.array(zod.object({
   "wardrobeItemId": zod.number(),
   "role": zod.string().describe('e.g. top, bottom, shoes, outerwear, accessory'),
@@ -929,6 +930,31 @@ export const ReprocessWardrobeImageResponse = zod.object({
   "wornCount": zod.number().default(reprocessWardrobeImageResponseWornCountDefault),
   "createdAt": zod.coerce.date(),
   "updatedAt": zod.coerce.date()
+})
+
+
+/**
+ * @summary Get the user's dynamic style profile derived from the knowledge graph
+ */
+export const GetStyleProfileResponse = zod.object({
+  "concepts": zod.array(zod.object({
+  "id": zod.number(),
+  "name": zod.string(),
+  "type": zod.enum(['concept', 'context', 'attribute']),
+  "occurrenceCount": zod.number(),
+  "trend": zod.enum(['growing', 'stable', 'declining']),
+  "exampleImages": zod.array(zod.string()).describe('Object storage paths for example inspiration images'),
+  "lastSeenAt": zod.coerce.date()
+})).describe('Ranked style aesthetic concepts'),
+  "contexts": zod.array(zod.object({
+  "id": zod.number(),
+  "name": zod.string(),
+  "type": zod.enum(['concept', 'context', 'attribute']),
+  "occurrenceCount": zod.number(),
+  "trend": zod.enum(['growing', 'stable', 'declining']),
+  "exampleImages": zod.array(zod.string()).describe('Object storage paths for example inspiration images'),
+  "lastSeenAt": zod.coerce.date()
+})).describe('Ranked occasion\/setting contexts')
 })
 
 

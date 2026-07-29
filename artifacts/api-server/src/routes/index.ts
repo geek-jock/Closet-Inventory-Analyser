@@ -7,6 +7,7 @@ import savedOutfitsRouter from "./savedOutfits";
 import feedbackRouter from "./feedback";
 import pinterestRouter from "./pinterest";
 import preferencesRouter from "./preferences";
+import styleRouter from "./style";
 
 const router: IRouter = Router();
 
@@ -18,5 +19,6 @@ router.use(savedOutfitsRouter);
 router.use(feedbackRouter);
 router.use(pinterestRouter);
 router.use(preferencesRouter);
+router.use(styleRouter);
 
 export default router;

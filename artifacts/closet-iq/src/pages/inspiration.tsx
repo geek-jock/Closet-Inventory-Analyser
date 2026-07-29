@@ -2,26 +2,139 @@ import { useState } from "react";
 import {
   useListPinterestReferences,
   useAnalyzePinterestImage,
+  useGetStyleProfile,
   PinterestAnalysisResult,
   PinterestReference,
+  StyleConceptNode,
 } from "@workspace/api-client-react";
-import { Upload, Sparkles, Image as ImageIcon, Trash2, CheckCircle2 } from "lucide-react";
+import {
+  Upload,
+  Sparkles,
+  Image as ImageIcon,
+  Trash2,
+  CheckCircle2,
+  TrendingUp,
+  TrendingDown,
+  Minus,
+} from "lucide-react";
 import { useUpload } from "@/hooks/use-upload";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useQueryClient } from "@tanstack/react-query";
-import { getListPinterestReferencesQueryKey } from "@workspace/api-client-react";
+import { getListPinterestReferencesQueryKey, getGetStyleProfileQueryKey } from "@workspace/api-client-react";
 
-// Inline delete — use existing hook pattern
 async function deletePinterestRef(id: number) {
   await fetch(`/api/pinterest/${id}`, { method: "DELETE" });
 }
 
+// ── Trend icon ────────────────────────────────────────────────────────────────
+function TrendIcon({ trend }: { trend: string }) {
+  if (trend === "growing") return <TrendingUp className="w-3 h-3 text-emerald-500" />;
+  if (trend === "declining") return <TrendingDown className="w-3 h-3 text-muted-foreground/50" />;
+  return <Minus className="w-3 h-3 text-muted-foreground/40" />;
+}
+
+// ── Concept card ──────────────────────────────────────────────────────────────
+function ConceptCard({ node }: { node: StyleConceptNode }) {
+  return (
+    <div className="flex flex-col bg-card border border-border min-w-[140px] max-w-[160px] shrink-0 overflow-hidden">
+      {/* Example image thumbnails */}
+      {node.exampleImages && node.exampleImages.length > 0 ? (
+        <div className="aspect-[3/2] bg-secondary overflow-hidden">
+          <img
+            src={`/api/storage/objects/${node.exampleImages[0]}`}
+            alt={node.name}
+            className="w-full h-full object-cover"
+          />
+        </div>
+      ) : (
+        <div className="aspect-[3/2] bg-secondary flex items-center justify-center">
+          <Sparkles className="w-5 h-5 text-muted-foreground/30" strokeWidth={1} />
+        </div>
+      )}
+      <div className="p-3 space-y-1.5">
+        <div className="flex items-center justify-between gap-1">
+          <p className="text-xs font-medium text-foreground leading-tight truncate">{node.name}</p>
+          <TrendIcon trend={node.trend} />
+        </div>
+        <p className="text-[10px] text-muted-foreground">
+          {node.occurrenceCount} {node.occurrenceCount === 1 ? "save" : "saves"}
+        </p>
+      </div>
+    </div>
+  );
+}
+
+// ── My Style section ──────────────────────────────────────────────────────────
+function MyStyleSection() {
+  const { data: profile, isLoading } = useGetStyleProfile();
+
+  const hasConcepts = profile && profile.concepts.length > 0;
+  const hasContexts = profile && profile.contexts.length > 0;
+
+  if (isLoading) {
+    return (
+      <div className="space-y-4">
+        <h2 className="text-xl font-serif text-foreground">My Style</h2>
+        <div className="flex gap-3 overflow-x-auto pb-2">
+          {[1, 2, 3].map((i) => (
+            <div key={i} className="min-w-[140px] border border-border">
+              <Skeleton className="aspect-[3/2] rounded-none" />
+              <div className="p-3 space-y-1.5">
+                <Skeleton className="h-3 w-20 rounded-none" />
+                <Skeleton className="h-2 w-10 rounded-none" />
+              </div>
+            </div>
+          ))}
+        </div>
+      </div>
+    );
+  }
+
+  if (!hasConcepts && !hasContexts) return null;
+
+  return (
+    <div className="space-y-6">
+      {hasConcepts && (
+        <div className="space-y-3">
+          <div className="flex items-baseline justify-between">
+            <h2 className="text-xl font-serif text-foreground">My Style</h2>
+            <p className="text-xs text-muted-foreground">Derived from your inspirations</p>
+          </div>
+          <div className="flex gap-3 overflow-x-auto pb-2 -mx-4 px-4 md:mx-0 md:px-0">
+            {profile.concepts.map((node) => (
+              <ConceptCard key={node.id} node={node} />
+            ))}
+          </div>
+        </div>
+      )}
+
+      {hasContexts && (
+        <div className="space-y-3">
+          <h3 className="text-sm font-medium text-foreground uppercase tracking-wider">Occasions</h3>
+          <div className="flex flex-wrap gap-2">
+            {profile.contexts.map((node) => (
+              <div
+                key={node.id}
+                className="flex items-center gap-1.5 px-3 py-1.5 bg-secondary border border-border/50"
+              >
+                <span className="text-xs text-foreground">{node.name}</span>
+                <TrendIcon trend={node.trend} />
+                <span className="text-[10px] text-muted-foreground">{node.occurrenceCount}</span>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+// ── Analysis result (shown immediately after upload) ──────────────────────────
 function AnalysisResult({ result }: { result: PinterestAnalysisResult }) {
   const { styleDescriptors, recreatedItems, missingPieces, explanation } = result;
   return (
     <div className="mt-8 animate-in slide-in-from-bottom-4 duration-500 space-y-8">
-      {/* Style tags */}
       {styleDescriptors.length > 0 && (
         <div className="space-y-2">
           <h3 className="text-xs uppercase tracking-wider text-muted-foreground">Aesthetic</h3>
@@ -35,19 +148,15 @@ function AnalysisResult({ result }: { result: PinterestAnalysisResult }) {
         </div>
       )}
 
-      {/* Explanation */}
       {explanation && (
         <p className="text-sm text-muted-foreground leading-relaxed italic border-l-2 border-border pl-4">
           "{explanation}"
         </p>
       )}
 
-      {/* Recreated outfit */}
       {recreatedItems && recreatedItems.length > 0 && (
         <div className="space-y-3">
-          <h3 className="text-xs uppercase tracking-wider text-muted-foreground">
-            From your wardrobe
-          </h3>
+          <h3 className="text-xs uppercase tracking-wider text-muted-foreground">From your wardrobe</h3>
           <div className="grid grid-cols-4 gap-2">
             {recreatedItems.map((item, i) => (
               <div key={i} className="aspect-square bg-secondary border border-border relative overflow-hidden group/thumb">
@@ -74,12 +183,9 @@ function AnalysisResult({ result }: { result: PinterestAnalysisResult }) {
         </div>
       )}
 
-      {/* Missing pieces */}
       {missingPieces.length > 0 && (
         <div className="space-y-3">
-          <h3 className="text-xs uppercase tracking-wider text-muted-foreground">
-            To complete the look
-          </h3>
+          <h3 className="text-xs uppercase tracking-wider text-muted-foreground">To complete the look</h3>
           <ul className="space-y-2">
             {missingPieces.map((piece, i) => (
               <li key={i} className="text-sm text-muted-foreground flex items-start gap-3">
@@ -100,6 +206,7 @@ function AnalysisResult({ result }: { result: PinterestAnalysisResult }) {
   );
 }
 
+// ── Saved reference card ──────────────────────────────────────────────────────
 function ReferenceCard({
   ref,
   onDelete,
@@ -121,18 +228,15 @@ function ReferenceCard({
   return (
     <div className="bg-card border border-border group">
       <div className="flex flex-col sm:flex-row gap-0">
-        {/* Inspiration image */}
         <div className="sm:w-2/5 aspect-[3/4] bg-secondary relative shrink-0 overflow-hidden">
           <img
             src={`/api/storage/objects/${ref.imageUrl}`}
-            alt="Pinterest inspiration"
+            alt="Inspiration"
             className="w-full h-full object-cover"
           />
         </div>
 
-        {/* Analysis */}
         <div className="flex-1 p-5 flex flex-col min-w-0">
-          {/* Header */}
           <div className="flex items-start justify-between mb-4">
             <div className="flex flex-wrap gap-1.5">
               {ref.styleDescriptors?.map((tag) => (
@@ -153,19 +257,15 @@ function ReferenceCard({
             </button>
           </div>
 
-          {/* Explanation */}
           {ref.analysisExplanation && (
             <p className="text-xs text-muted-foreground italic leading-relaxed mb-4 line-clamp-3">
               "{ref.analysisExplanation}"
             </p>
           )}
 
-          {/* Recreated items grid */}
           {recreated.length > 0 && (
             <div className="mb-4">
-              <p className="text-[10px] uppercase tracking-wider text-muted-foreground mb-2">
-                From your wardrobe
-              </p>
+              <p className="text-[10px] uppercase tracking-wider text-muted-foreground mb-2">From your wardrobe</p>
               <div className="grid grid-cols-4 gap-1">
                 {recreated.slice(0, 4).map((item: any, i: number) => (
                   <div key={i} className="aspect-square bg-secondary border border-border/50 overflow-hidden">
@@ -186,14 +286,11 @@ function ReferenceCard({
             </div>
           )}
 
-          {/* Missing pieces */}
           {missing.length > 0 && (
             <div className="mt-auto border-t border-border pt-4">
-              <h4 className="text-[10px] uppercase tracking-wider text-foreground mb-2">
-                To complete the look
-              </h4>
+              <h4 className="text-[10px] uppercase tracking-wider text-foreground mb-2">To complete the look</h4>
               <ul className="space-y-1.5">
-                {missing.slice(0, 3).map((piece, i) => (
+                {missing.slice(0, 3).map((piece: string, i: number) => (
                   <li key={i} className="text-xs text-muted-foreground flex items-start gap-2">
                     <div className="w-1 h-1 rounded-full bg-border mt-1.5 shrink-0" />
                     {piece}
@@ -210,7 +307,6 @@ function ReferenceCard({
             <p className="text-xs text-muted-foreground mt-auto">Analysis pending…</p>
           )}
 
-          {/* Date */}
           <p className="text-[10px] text-muted-foreground mt-4">
             {new Date(ref.createdAt).toLocaleDateString("en-GB", {
               day: "numeric",
@@ -224,6 +320,7 @@ function ReferenceCard({
   );
 }
 
+// ── Main page ─────────────────────────────────────────────────────────────────
 export default function InspirationPage() {
   const [isAnalyzing, setIsAnalyzing] = useState(false);
   const [latestResult, setLatestResult] = useState<PinterestAnalysisResult | null>(null);
@@ -238,7 +335,6 @@ export default function InspirationPage() {
   const handleUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
-    // Reset the input so the same file can be re-selected
     e.target.value = "";
 
     setLatestResult(null);
@@ -254,6 +350,7 @@ export default function InspirationPage() {
       });
       setLatestResult(result);
       qc.invalidateQueries({ queryKey: getListPinterestReferencesQueryKey() });
+      qc.invalidateQueries({ queryKey: getGetStyleProfileQueryKey() });
     } catch (err) {
       console.error("Inspiration analysis failed:", err);
     } finally {
@@ -267,14 +364,15 @@ export default function InspirationPage() {
   };
 
   const isBusy = isUploading || isAnalyzing;
+  const hasHistory = !isLoading && references && references.length > 0;
 
   return (
-    <div className="space-y-8 animate-in fade-in duration-500 pb-20">
+    <div className="space-y-10 animate-in fade-in duration-500 pb-20">
       {/* Header */}
       <div className="space-y-1">
         <h1 className="text-3xl font-serif text-foreground">Inspiration.</h1>
         <p className="text-muted-foreground font-light">
-          Upload a look you love. I'll recreate it with your clothes.
+          Upload looks you love — your style profile builds itself.
         </p>
       </div>
 
@@ -287,43 +385,37 @@ export default function InspirationPage() {
           onChange={handleUpload}
           disabled={isBusy}
         />
-        <div className="flex flex-col items-center justify-center py-16 text-center px-4">
+        <div className="flex flex-col items-center justify-center py-14 text-center px-4">
           <div
-            className={`w-16 h-16 rounded-full bg-secondary flex items-center justify-center mb-4 transition-transform ${
+            className={`w-14 h-14 rounded-full bg-secondary flex items-center justify-center mb-4 transition-transform ${
               isBusy ? "" : "group-hover:scale-110"
             }`}
           >
             {isBusy ? (
-              <Sparkles className="w-6 h-6 text-foreground animate-pulse" />
+              <Sparkles className="w-5 h-5 text-foreground animate-pulse" />
             ) : (
-              <Upload className="w-6 h-6 text-foreground" />
+              <Upload className="w-5 h-5 text-foreground" />
             )}
           </div>
-          <h3 className="font-medium text-foreground text-lg mb-1">
-            {isUploading
-              ? "Uploading…"
-              : isAnalyzing
-              ? "Analysing aesthetic…"
-              : "Drop a Pinterest screenshot"}
+          <h3 className="font-medium text-foreground text-base mb-1">
+            {isUploading ? "Uploading…" : isAnalyzing ? "Analysing aesthetic…" : "Drop an inspiration image"}
           </h3>
           <p className="text-muted-foreground font-light text-sm max-w-sm">
             {isBusy
-              ? "Finding matching pieces in your wardrobe…"
-              : "Upload an outfit image to find out how to recreate it using pieces you already own."}
+              ? "Finding matching pieces and updating your style profile…"
+              : "Pinterest screenshot, editorial, or any outfit you love."}
           </p>
         </div>
       </div>
 
-      {/* Latest analysis result (shown immediately after upload) */}
+      {/* Latest analysis result */}
       {latestResult && latestImageUrl && (
         <div className="border border-border bg-card p-6 animate-in fade-in slide-in-from-bottom-4 duration-500">
           <div className="flex items-center gap-2 mb-6">
             <CheckCircle2 className="w-4 h-4 text-foreground" />
             <h2 className="font-serif text-lg text-foreground">Analysis complete</h2>
           </div>
-
           <div className="flex flex-col md:flex-row gap-6">
-            {/* Inspiration image */}
             <div className="md:w-1/3 aspect-[3/4] bg-secondary shrink-0 overflow-hidden border border-border">
               <img
                 src={`/api/storage/objects/${latestImageUrl}`}
@@ -331,8 +423,6 @@ export default function InspirationPage() {
                 className="w-full h-full object-cover"
               />
             </div>
-
-            {/* Result */}
             <div className="flex-1">
               <AnalysisResult result={latestResult} />
             </div>
@@ -340,11 +430,14 @@ export default function InspirationPage() {
         </div>
       )}
 
-      {/* Past analyses */}
-      {((references && references.length > 0) || isLoading) && (
-        <div className="space-y-6 pt-4">
+      {/* My Style — concepts + contexts strip */}
+      <MyStyleSection />
+
+      {/* Saved inspirations */}
+      {(hasHistory || isLoading) && (
+        <div className="space-y-6">
           <h2 className="text-xl font-serif text-foreground border-b border-border pb-2">
-            Past analyses
+            Saved Inspirations
           </h2>
 
           {isLoading ? (
