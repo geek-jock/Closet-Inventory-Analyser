@@ -990,6 +990,7 @@ export const AnalyzeInspirationUrlResponse = zod.object({
   "boardSummary": zod.object({
   "pinCount": zod.number(),
   "analysedCount": zod.number(),
+  "savedCount": zod.number().optional().describe('Number of pins successfully analysed and saved as individual inspirations'),
   "recurringConcepts": zod.array(zod.string()),
   "topMatchingItemIds": zod.array(zod.number()),
   "explanation": zod.string()
@@ -1050,6 +1051,7 @@ export const ListInspirationsResponseItem = zod.object({
   "boardSummary": zod.object({
   "pinCount": zod.number(),
   "analysedCount": zod.number(),
+  "savedCount": zod.number().optional().describe('Number of pins successfully analysed and saved as individual inspirations'),
   "recurringConcepts": zod.array(zod.string()),
   "topMatchingItemIds": zod.array(zod.number()),
   "explanation": zod.string()

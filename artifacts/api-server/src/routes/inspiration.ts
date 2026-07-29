@@ -21,7 +21,6 @@ import {
   resolvePrimaryImage,
   fetchPinterestBoardImages,
   fetchImageAsBase64,
-  fetchOgImage,
 } from "../lib/urlExtraction";
 import { upsertConceptNode, insertInspirationEdges } from "../lib/styleGraph";
 import { AnalyzeInspirationUrlBody, DeleteInspirationParams } from "@workspace/api-zod";
@@ -245,110 +244,6 @@ Rules:
   };
 }
 
-// ── Analysis: Pinterest board ─────────────────────────────────────────────────
-async function analyzePinterestBoard(
-  boardUrl: string,
-  wardrobeItems: WardrobeRow[],
-): Promise<{
-  coverImageUrl: string | null;
-  styleDescriptors: string[];
-  boardSummary: {
-    pinCount: number;
-    analysedCount: number;
-    recurringConcepts: string[];
-    topMatchingItemIds: number[];
-    explanation: string;
-  };
-}> {
-  // Fetch pin image URLs from the board page
-  const [pinImages, coverImage] = await Promise.all([
-    fetchPinterestBoardImages(boardUrl, 10),
-    fetchOgImage(boardUrl),
-  ]);
-
-  const imagesToAnalyse = pinImages.slice(0, 8);
-  const totalPinCount = pinImages.length;
-
-  if (imagesToAnalyse.length === 0 && !coverImage) {
-    return {
-      coverImageUrl: null,
-      styleDescriptors: [],
-      boardSummary: {
-        pinCount: 0,
-        analysedCount: 0,
-        recurringConcepts: [],
-        topMatchingItemIds: [],
-        explanation: "Could not extract images from this board.",
-      },
-    };
-  }
-
-  // Use cover image if no individual pins were found
-  const imageSources = imagesToAnalyse.length > 0 ? imagesToAnalyse : (coverImage ? [coverImage] : []);
-
-  // Download images in parallel
-  const imageData = await Promise.all(imageSources.map((url) => buildImagePart(url)));
-
-  const itemDescriptions = wardrobeItems.map(describeItem);
-  const wardrobeContext =
-    wardrobeItems.length > 0
-      ? `\nUser wardrobe:\n${JSON.stringify(itemDescriptions)}`
-      : "\nUser has no wardrobe items yet.";
-
-  const aiResponse = await openai.chat.completions.create({
-    model: "gpt-5",
-    response_format: { type: "json_object" },
-    max_completion_tokens: 1500,
-    messages: [
-      {
-        role: "system",
-        content:
-          "You are an expert AI fashion stylist. Analyse a collection of Pinterest board images and identify the recurring style themes. Return only valid JSON.",
-      },
-      {
-        role: "user",
-        content: [
-          ...imageData,
-          {
-            type: "text",
-            text: `These ${imageData.length} images are from a Pinterest style board.${wardrobeContext}
-
-Analyse all images together and return JSON:
-{
-  "recurringConcepts": ["4-8 style concepts that appear consistently across the board"],
-  "styleDescriptors": ["3-5 short aesthetic tags summarising the board's overall vibe"],
-  "topMatchingItemIds": [<up to 5 wardrobe item IDs that best fit this board's aesthetic>],
-  "explanation": "2-3 sentences describing the board's overall aesthetic and how the user's wardrobe connects to it"
-}
-Rules:
-- topMatchingItemIds must only use IDs from the provided wardrobe list
-- recurringConcepts should capture the dominant visual style themes across all images`,
-          },
-        ],
-      },
-    ],
-  });
-
-  const raw = JSON.parse(aiResponse.choices[0]?.message?.content ?? "{}") as {
-    recurringConcepts?: string[];
-    styleDescriptors?: string[];
-    topMatchingItemIds?: number[];
-    explanation?: string;
-  };
-
-  const validIds = new Set(wardrobeItems.map((i) => i.id));
-  return {
-    coverImageUrl: imageSources[0] ?? null,
-    styleDescriptors: Array.isArray(raw.styleDescriptors) ? raw.styleDescriptors : [],
-    boardSummary: {
-      pinCount: totalPinCount || imagesToAnalyse.length,
-      analysedCount: imagesToAnalyse.length,
-      recurringConcepts: Array.isArray(raw.recurringConcepts) ? raw.recurringConcepts : [],
-      topMatchingItemIds: (raw.topMatchingItemIds ?? []).filter((id) => validIds.has(id)),
-      explanation: typeof raw.explanation === "string" ? raw.explanation : "",
-    },
-  };
-}
 
 // ── POST /inspiration/analyze-url ─────────────────────────────────────────────
 router.post("/inspiration/analyze-url", requireAuth, async (req, res): Promise<void> => {
@@ -402,10 +297,11 @@ router.post("/inspiration/analyze-url", requireAuth, async (req, res): Promise<v
 
   try {
     if (sourceType === "pinterest_board") {
-      // ── Board branch ──────────────────────────────────────────────────────
-      const boardResult = await analyzePinterestBoard(url, wardrobeItems);
+      // ── Board branch: analyse each pin individually ───────────────────────
+      const pinImages = await fetchPinterestBoardImages(url, 10);
+      const imagesToAnalyse = pinImages.slice(0, 6); // cap to keep latency reasonable
 
-      if (!boardResult.coverImageUrl) {
+      if (imagesToAnalyse.length === 0) {
         res.status(422).json({
           error:
             "Could not extract images from this Pinterest board. Make sure the board is public.",
@@ -413,36 +309,56 @@ router.post("/inspiration/analyze-url", requireAuth, async (req, res): Promise<v
         return;
       }
 
-      const [ref] = await db
-        .insert(pinterestReferencesTable)
-        .values({
-          userId,
-          imageUrl: boardResult.coverImageUrl,
-          styleDescriptors: boardResult.styleDescriptors,
-          recreatedItems: [],
-          missingPieces: [],
-          analysisExplanation: boardResult.boardSummary.explanation,
-          sourceUrl: url,
-          sourceType: "pinterest_board",
-          boardSummary: boardResult.boardSummary,
-        })
-        .returning();
-
-      // Upsert graph nodes for recurring concepts
-      await upsertGraphNodes(
-        userId,
-        ref.id,
-        boardResult.boardSummary.recurringConcepts,
-        [],
+      // Analyse each pin with the same single-pin analyser, save individually
+      const pinResults = await Promise.allSettled(
+        imagesToAnalyse.map(async (imageUrl) => {
+          const analysis = await analyzeOutfitImage(imageUrl, wardrobeItems);
+          const [ref] = await db
+            .insert(pinterestReferencesTable)
+            .values({
+              userId,
+              imageUrl,
+              styleDescriptors: analysis.styleDescriptors,
+              recreatedItems: analysis.recreatedItems,
+              missingPieces: analysis.missingPieces,
+              analysisExplanation: analysis.explanation,
+              sourceUrl: url,
+              sourceType: "pinterest_pin",
+            })
+            .returning();
+          await upsertGraphNodes(userId, ref.id, analysis.styleDescriptors, analysis.contexts);
+          return { ref, analysis, imageUrl };
+        }),
       );
 
+      type PinSaved = { ref: typeof pinterestReferencesTable.$inferSelect; analysis: Awaited<ReturnType<typeof analyzeOutfitImage>>; imageUrl: string };
+      const saved = pinResults
+        .filter((r): r is PromiseFulfilledResult<PinSaved> => r.status === "fulfilled")
+        .map((r) => r.value);
+
+      if (saved.length === 0) {
+        res.status(422).json({ error: "Could not analyse any pins from this board." });
+        return;
+      }
+
+      const recurringConcepts = [
+        ...new Set(saved.flatMap((s) => s.analysis.styleDescriptors)),
+      ].slice(0, 8);
+
       res.json({
-        referenceId: ref.id,
+        referenceId: saved[0].ref.id,
         sourceType: "pinterest_board",
         sourceUrl: url,
-        imageUrl: boardResult.coverImageUrl,
-        styleDescriptors: boardResult.styleDescriptors,
-        boardSummary: boardResult.boardSummary,
+        imageUrl: saved[0].imageUrl,
+        styleDescriptors: recurringConcepts,
+        boardSummary: {
+          pinCount: pinImages.length,
+          analysedCount: imagesToAnalyse.length,
+          savedCount: saved.length,
+          recurringConcepts,
+          topMatchingItemIds: [],
+          explanation: `Saved ${saved.length} pin${saved.length !== 1 ? "s" : ""} from this board to your inspiration feed.`,
+        },
       });
       return;
     }

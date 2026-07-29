@@ -1530,6 +1530,9 @@ components:
           type: integer
         analysedCount:
           type: integer
+        savedCount:
+          type: integer
+          description: Number of pins successfully analysed and saved as individual inspirations
         recurringConcepts:
           type: array
           items:

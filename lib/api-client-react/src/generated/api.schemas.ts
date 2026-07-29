@@ -410,6 +410,8 @@ export interface UrlAnalysisInput {
 export interface BoardSummary {
   pinCount: number;
   analysedCount: number;
+  /** Number of pins successfully analysed and saved as individual inspirations */
+  savedCount?: number;
   recurringConcepts: string[];
   topMatchingItemIds: number[];
   explanation: string;

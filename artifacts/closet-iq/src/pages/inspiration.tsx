@@ -252,9 +252,18 @@ function AnalysisResultPanel({
 
           {/* Board summary */}
           {boardSummary && (
-            <div className="space-y-3">
-              <div className="flex items-center gap-3 text-xs text-muted-foreground">
-                <span>{boardSummary.analysedCount} pins analysed</span>
+            <div className="space-y-4">
+              <div className="flex items-center gap-4">
+                {(boardSummary as any).savedCount != null && (
+                  <div className="bg-foreground text-background px-4 py-2 text-center">
+                    <p className="text-2xl font-serif leading-none">{(boardSummary as any).savedCount}</p>
+                    <p className="text-[9px] uppercase tracking-wider mt-1 opacity-70">pins saved</p>
+                  </div>
+                )}
+                <div className="text-xs text-muted-foreground space-y-0.5">
+                  <p>{boardSummary.analysedCount} pins analysed from board</p>
+                  <p>Each saved as an individual inspiration</p>
+                </div>
               </div>
               {boardSummary.recurringConcepts.length > 0 && (
                 <div className="space-y-2">
