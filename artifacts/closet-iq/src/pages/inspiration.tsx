@@ -1,4 +1,5 @@
-import { useState, useRef } from "react";
+import { useState, useRef, useEffect, useCallback } from "react";
+import { createPortal } from "react-dom";
 import {
   useListInspirations,
   useAnalyzeInspirationUrl,
@@ -20,7 +21,8 @@ import {
   TrendingDown,
   Minus,
   Link as LinkIcon,
-  ShoppingBag,
+  ExternalLink,
+  X,
   AlertCircle,
 } from "lucide-react";
 import { useUpload } from "@/hooks/use-upload";
@@ -35,7 +37,6 @@ import {
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
 
-/** Returns a displayable src for an imageUrl (may be storage path OR absolute URL) */
 function getImageSrc(imageUrl: string): string {
   if (imageUrl.startsWith("http://") || imageUrl.startsWith("https://")) return imageUrl;
   return `/api/storage/objects/${imageUrl}`;
@@ -44,7 +45,7 @@ function getImageSrc(imageUrl: string): string {
 const SOURCE_LABELS: Record<string, string> = {
   upload: "Upload",
   pinterest_pin: "Pinterest",
-  pinterest_board: "Pinterest Board",
+  pinterest_board: "Board",
   instagram: "Instagram",
   tiktok: "TikTok",
   shopping: "Shopping",
@@ -63,19 +64,73 @@ function SourceBadge({ sourceType }: { sourceType?: string }) {
   const type = sourceType ?? "upload";
   if (type === "upload") return null;
   return (
-    <span
-      className={`text-[9px] uppercase tracking-widest px-2 py-0.5 font-medium ${SOURCE_COLORS[type] ?? SOURCE_COLORS.upload}`}
-    >
+    <span className={`text-[9px] uppercase tracking-widest px-2 py-0.5 font-medium ${SOURCE_COLORS[type] ?? SOURCE_COLORS.upload}`}>
       {SOURCE_LABELS[type] ?? type}
     </span>
   );
 }
 
-// ── Trend icon ────────────────────────────────────────────────────────────────
 function TrendIcon({ trend }: { trend: string }) {
   if (trend === "growing") return <TrendingUp className="w-3 h-3 text-emerald-500" />;
   if (trend === "declining") return <TrendingDown className="w-3 h-3 text-muted-foreground/50" />;
   return <Minus className="w-3 h-3 text-muted-foreground/40" />;
+}
+
+// ── RetryImage ────────────────────────────────────────────────────────────────
+// Retries loading a failed image up to 3 times with exponential backoff.
+
+interface RetryImageProps extends React.ImgHTMLAttributes<HTMLImageElement> {
+  src: string;
+  fallback?: React.ReactNode;
+}
+
+function RetryImage({ src, alt, className, fallback, ...props }: RetryImageProps) {
+  const [attempt, setAttempt] = useState(0);
+  const [buster, setBuster] = useState("");
+  const [failed, setFailed] = useState(false);
+  const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const MAX_RETRIES = 3;
+
+  // Reset when src changes
+  useEffect(() => {
+    setAttempt(0);
+    setBuster("");
+    setFailed(false);
+    return () => { if (timerRef.current) clearTimeout(timerRef.current); };
+  }, [src]);
+
+  const handleError = useCallback(() => {
+    if (attempt >= MAX_RETRIES) {
+      setFailed(true);
+      return;
+    }
+    const delay = 800 * Math.pow(2, attempt); // 800 ms, 1.6 s, 3.2 s
+    timerRef.current = setTimeout(() => {
+      setAttempt((a) => a + 1);
+      setBuster(`?_r=${attempt + 1}`);
+    }, delay);
+  }, [attempt]);
+
+  if (failed) {
+    return (
+      <div className={`${className ?? ""} flex items-center justify-center bg-secondary`}>
+        {fallback ?? <ImageIcon className="w-6 h-6 text-muted-foreground/30" strokeWidth={1} />}
+      </div>
+    );
+  }
+
+  const resolvedSrc = src + buster;
+
+  return (
+    <img
+      {...props}
+      src={resolvedSrc}
+      alt={alt}
+      className={className}
+      onError={handleError}
+      referrerPolicy="no-referrer"
+    />
+  );
 }
 
 // ── Concept card ──────────────────────────────────────────────────────────────
@@ -84,7 +139,7 @@ function ConceptCard({ node }: { node: StyleConceptNode }) {
     <div className="flex flex-col bg-card border border-border min-w-[140px] max-w-[160px] shrink-0 overflow-hidden">
       {node.exampleImages && node.exampleImages.length > 0 ? (
         <div className="aspect-[3/2] bg-secondary overflow-hidden">
-          <img
+          <RetryImage
             src={getImageSrc(node.exampleImages[0])}
             alt={node.name}
             className="w-full h-full object-cover"
@@ -155,10 +210,7 @@ function MyStyleSection() {
           <h3 className="text-sm font-medium text-foreground uppercase tracking-wider">Occasions</h3>
           <div className="flex flex-wrap gap-2">
             {profile.contexts.map((node) => (
-              <div
-                key={node.id}
-                className="flex items-center gap-1.5 px-3 py-1.5 bg-secondary border border-border/50"
-              >
+              <div key={node.id} className="flex items-center gap-1.5 px-3 py-1.5 bg-secondary border border-border/50">
                 <span className="text-xs text-foreground">{node.name}</span>
                 <TrendIcon trend={node.trend} />
                 <span className="text-[10px] text-muted-foreground">{node.occurrenceCount}</span>
@@ -171,7 +223,7 @@ function MyStyleSection() {
   );
 }
 
-// ── Inline analysis result panel (after upload or URL) ────────────────────────
+// ── Analysis result panel ─────────────────────────────────────────────────────
 function AnalysisResultPanel({
   result,
   imageUrl,
@@ -197,11 +249,10 @@ function AnalysisResultPanel({
 
       <div className="flex flex-col md:flex-row gap-6">
         <div className="md:w-1/3 aspect-[3/4] bg-secondary shrink-0 overflow-hidden border border-border">
-          <img src={getImageSrc(imageUrl)} alt="Inspiration" className="w-full h-full object-cover" />
+          <RetryImage src={getImageSrc(imageUrl)} alt="Inspiration" className="w-full h-full object-cover" />
         </div>
 
         <div className="flex-1 space-y-6">
-          {/* Style tags */}
           {styleDescriptors.length > 0 && (
             <div className="space-y-2">
               <h3 className="text-xs uppercase tracking-wider text-muted-foreground">Aesthetic</h3>
@@ -215,7 +266,6 @@ function AnalysisResultPanel({
             </div>
           )}
 
-          {/* Shopping analysis */}
           {shoppingData && (
             <div className="space-y-4">
               {(shoppingData.productName || shoppingData.brand) && (
@@ -250,7 +300,6 @@ function AnalysisResultPanel({
             </div>
           )}
 
-          {/* Board summary */}
           {boardSummary && (
             <div className="space-y-4">
               <div className="flex items-center gap-4">
@@ -270,9 +319,7 @@ function AnalysisResultPanel({
                   <h3 className="text-xs uppercase tracking-wider text-muted-foreground">Recurring themes</h3>
                   <div className="flex flex-wrap gap-1.5">
                     {boardSummary.recurringConcepts.map((c) => (
-                      <span key={c} className="px-2 py-0.5 bg-secondary text-xs text-foreground">
-                        {c}
-                      </span>
+                      <span key={c} className="px-2 py-0.5 bg-secondary text-xs text-foreground">{c}</span>
                     ))}
                   </div>
                 </div>
@@ -285,7 +332,6 @@ function AnalysisResultPanel({
             </div>
           )}
 
-          {/* Outfit analysis */}
           {!shoppingData && !boardSummary && (
             <>
               {explanation && (
@@ -301,7 +347,7 @@ function AnalysisResultPanel({
                       <div key={i} className="aspect-square bg-secondary border border-border relative overflow-hidden group/thumb">
                         {(item as any).wardrobeItem?.imageUrl ? (
                           <>
-                            <img
+                            <RetryImage
                               src={getImageSrc((item as any).wardrobeItem.imageUrl)}
                               className="w-full h-full object-cover"
                               alt={item.role}
@@ -342,16 +388,42 @@ function AnalysisResultPanel({
   );
 }
 
-// ── Saved inspiration card ────────────────────────────────────────────────────
-function InspirationCard({
-  ref: inspiration,
+// ── Inspiration detail modal ───────────────────────────────────────────────────
+type InspirationItem = InspirationReference & {
+  recreatedItems?: Array<{ wardrobeItemId: number; role: string; wardrobeItem?: any }>;
+};
+
+function InspirationDetailModal({
+  inspiration,
+  onClose,
   onDelete,
 }: {
-  ref: InspirationReference & { recreatedItems?: Array<{ wardrobeItemId: number; role: string; wardrobeItem?: any }> };
+  inspiration: InspirationItem;
+  onClose: () => void;
   onDelete: (id: number) => void;
 }) {
   const [deleting, setDeleting] = useState(false);
   const deleteMutation = useDeleteInspiration();
+
+  const recreated = (inspiration as any).recreatedItems ?? [];
+  const missing = inspiration.missingPieces ?? [];
+  const shopping = inspiration.shoppingData as any;
+  const board = inspiration.boardSummary as any;
+  const isShoppingType = inspiration.sourceType === "shopping";
+
+  // Close on Escape
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") onClose(); };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [onClose]);
+
+  // Lock scroll
+  useEffect(() => {
+    const prev = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    return () => { document.body.style.overflow = prev; };
+  }, []);
 
   const handleDelete = async () => {
     if (!confirm("Delete this inspiration?")) return;
@@ -359,187 +431,262 @@ function InspirationCard({
     try {
       await deleteMutation.mutateAsync({ id: inspiration.id });
       onDelete(inspiration.id);
+      onClose();
     } finally {
       setDeleting(false);
     }
   };
 
-  const recreated = (inspiration as any).recreatedItems ?? [];
-  const missing = inspiration.missingPieces ?? [];
-  const shopping = inspiration.shoppingData as any;
-  const board = inspiration.boardSummary as any;
-  const isShoppingType = inspiration.sourceType === "shopping";
-  const isBoardType = inspiration.sourceType === "pinterest_board";
+  return createPortal(
+    <div
+      className="fixed inset-0 z-50 flex items-end sm:items-center justify-center"
+      aria-modal="true"
+      role="dialog"
+    >
+      {/* Backdrop */}
+      <div
+        className="absolute inset-0 bg-background/80 backdrop-blur-sm"
+        onClick={onClose}
+      />
 
-  return (
-    <div className="bg-card border border-border group">
-      <div className="flex flex-col sm:flex-row gap-0">
-        {/* Image */}
-        <div className="sm:w-2/5 aspect-[3/4] bg-secondary relative shrink-0 overflow-hidden">
-          <img
-            src={getImageSrc(inspiration.imageUrl)}
-            alt="Inspiration"
-            className="w-full h-full object-cover"
-            referrerPolicy="no-referrer"
-          />
-          {inspiration.sourceType && inspiration.sourceType !== "upload" && (
-            <div className="absolute top-2 left-2">
-              <SourceBadge sourceType={inspiration.sourceType} />
-            </div>
-          )}
-        </div>
-
-        {/* Content */}
-        <div className="flex-1 p-5 flex flex-col min-w-0">
-          <div className="flex items-start justify-between mb-4">
-            <div className="flex flex-wrap gap-1.5">
-              {inspiration.styleDescriptors?.map((tag) => (
-                <span key={tag} className="text-[10px] uppercase tracking-wider px-2 py-0.5 bg-secondary text-secondary-foreground">
-                  {tag}
-                </span>
-              ))}
-              {(!inspiration.styleDescriptors || inspiration.styleDescriptors.length === 0) && (
-                <span className="text-xs text-muted-foreground">Analysing…</span>
-              )}
-            </div>
+      {/* Panel */}
+      <div className="relative z-10 w-full sm:max-w-2xl max-h-[92dvh] sm:max-h-[85dvh] overflow-y-auto bg-card border border-border shadow-2xl animate-in fade-in slide-in-from-bottom-4 sm:slide-in-from-bottom-0 sm:zoom-in-95 duration-200">
+        {/* Close + actions bar */}
+        <div className="sticky top-0 z-10 flex items-center justify-between px-4 py-3 border-b border-border bg-card">
+          <div className="flex items-center gap-2">
+            <SourceBadge sourceType={inspiration.sourceType} />
+            <span className="text-[10px] text-muted-foreground">
+              {new Date(inspiration.createdAt).toLocaleDateString("en-GB", {
+                day: "numeric", month: "short", year: "numeric",
+              })}
+            </span>
+          </div>
+          <div className="flex items-center gap-1">
+            {inspiration.sourceUrl && (
+              <a
+                href={inspiration.sourceUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="w-8 h-8 flex items-center justify-center text-muted-foreground hover:text-foreground transition-colors"
+                title="Open source"
+              >
+                <ExternalLink className="w-4 h-4" />
+              </a>
+            )}
             <button
               onClick={handleDelete}
               disabled={deleting}
-              className="shrink-0 ml-2 w-6 h-6 flex items-center justify-center text-muted-foreground hover:text-destructive transition-colors opacity-0 group-hover:opacity-100"
+              className="w-8 h-8 flex items-center justify-center text-muted-foreground hover:text-destructive transition-colors"
+              title="Delete"
             >
-              <Trash2 className="w-3 h-3" />
+              <Trash2 className="w-4 h-4" />
+            </button>
+            <button
+              onClick={onClose}
+              className="w-8 h-8 flex items-center justify-center text-muted-foreground hover:text-foreground transition-colors"
+              title="Close"
+            >
+              <X className="w-4 h-4" />
             </button>
           </div>
+        </div>
 
-          {/* Shopping view */}
-          {isShoppingType && shopping && (
-            <div className="space-y-3">
-              {(shopping.brand || shopping.productName) && (
-                <div>
-                  {shopping.brand && <p className="text-[10px] uppercase tracking-widest text-muted-foreground">{shopping.brand}</p>}
-                  {shopping.productName && <p className="text-xs font-medium text-foreground">{shopping.productName}</p>}
-                </div>
-              )}
-              <div className="flex gap-4">
-                <div className="text-center">
-                  <p className="text-lg font-serif text-foreground leading-none">{shopping.compatibilityScore}</p>
-                  <p className="text-[9px] uppercase tracking-wider text-muted-foreground mt-1">Fit</p>
-                </div>
-                <div className="text-center">
-                  <p className="text-lg font-serif text-foreground leading-none">{shopping.newOutfitCount}</p>
-                  <p className="text-[9px] uppercase tracking-wider text-muted-foreground mt-1">Outfits</p>
-                </div>
-                <div className="text-center">
-                  <p className="text-lg font-serif text-foreground leading-none">{shopping.styleAlignmentScore}</p>
-                  <p className="text-[9px] uppercase tracking-wider text-muted-foreground mt-1">Match</p>
-                </div>
-              </div>
-              {shopping.explanation && (
-                <p className="text-xs text-muted-foreground italic leading-relaxed line-clamp-3">"{shopping.explanation}"</p>
-              )}
-              {inspiration.sourceUrl && (
-                <a
-                  href={inspiration.sourceUrl}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="text-[10px] text-muted-foreground hover:text-foreground flex items-center gap-1 transition-colors"
-                >
-                  <LinkIcon className="w-3 h-3" />
-                  View product
-                </a>
-              )}
+        {/* Body */}
+        <div className="flex flex-col sm:flex-row gap-0">
+          {/* Image */}
+          <div className="sm:w-2/5 shrink-0">
+            <div className="aspect-[3/4] bg-secondary overflow-hidden">
+              <RetryImage
+                src={getImageSrc(inspiration.imageUrl)}
+                alt="Inspiration"
+                className="w-full h-full object-cover"
+              />
             </div>
-          )}
+          </div>
 
-          {/* Board view */}
-          {isBoardType && board && (
-            <div className="space-y-3">
-              <p className="text-xs text-muted-foreground">{board.analysedCount} pins analysed</p>
-              {board.recurringConcepts?.length > 0 && (
-                <div className="flex flex-wrap gap-1">
-                  {board.recurringConcepts.slice(0, 5).map((c: string) => (
-                    <span key={c} className="text-[10px] px-2 py-0.5 bg-secondary text-foreground">
-                      {c}
+          {/* Details */}
+          <div className="flex-1 p-5 space-y-5 min-w-0">
+            {/* Style tags */}
+            {inspiration.styleDescriptors && inspiration.styleDescriptors.length > 0 && (
+              <div className="space-y-2">
+                <h3 className="text-[10px] uppercase tracking-wider text-muted-foreground">Aesthetic</h3>
+                <div className="flex flex-wrap gap-1.5">
+                  {inspiration.styleDescriptors.map((tag) => (
+                    <span key={tag} className="px-2.5 py-0.5 bg-foreground text-background text-[10px] uppercase tracking-wider">
+                      {tag}
                     </span>
                   ))}
                 </div>
-              )}
-              {board.explanation && (
-                <p className="text-xs text-muted-foreground italic leading-relaxed line-clamp-3">"{board.explanation}"</p>
-              )}
-              {inspiration.sourceUrl && (
-                <a
-                  href={inspiration.sourceUrl}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="text-[10px] text-muted-foreground hover:text-foreground flex items-center gap-1 transition-colors"
-                >
-                  <LinkIcon className="w-3 h-3" />
-                  View board
-                </a>
-              )}
-            </div>
-          )}
+              </div>
+            )}
 
-          {/* Outfit view (upload / pin / instagram / tiktok) */}
-          {!isShoppingType && !isBoardType && (
-            <>
-              {inspiration.analysisExplanation && (
-                <p className="text-xs text-muted-foreground italic leading-relaxed mb-4 line-clamp-3">
-                  "{inspiration.analysisExplanation}"
-                </p>
-              )}
-              {recreated.length > 0 && (
-                <div className="mb-4">
-                  <p className="text-[10px] uppercase tracking-wider text-muted-foreground mb-2">From your wardrobe</p>
-                  <div className="grid grid-cols-4 gap-1">
-                    {recreated.slice(0, 4).map((item: any, i: number) => (
-                      <div key={i} className="aspect-square bg-secondary border border-border/50 overflow-hidden">
-                        {item.wardrobeItem?.imageUrl ? (
-                          <img
-                            src={getImageSrc(item.wardrobeItem.imageUrl)}
-                            className="w-full h-full object-cover"
-                            alt={item.role}
-                          />
-                        ) : (
-                          <div className="w-full h-full flex items-center justify-center text-[8px] text-muted-foreground uppercase">
-                            {item.role}
-                          </div>
-                        )}
-                      </div>
-                    ))}
+            {/* Shopping */}
+            {isShoppingType && shopping && (
+              <div className="space-y-3">
+                {(shopping.brand || shopping.productName) && (
+                  <div>
+                    {shopping.brand && <p className="text-[10px] uppercase tracking-widest text-muted-foreground">{shopping.brand}</p>}
+                    {shopping.productName && <p className="text-sm font-medium text-foreground">{shopping.productName}</p>}
+                  </div>
+                )}
+                <div className="flex gap-4">
+                  <div className="text-center">
+                    <p className="text-xl font-serif text-foreground leading-none">{shopping.compatibilityScore}</p>
+                    <p className="text-[9px] uppercase tracking-wider text-muted-foreground mt-1">Wardrobe fit</p>
+                  </div>
+                  <div className="text-center">
+                    <p className="text-xl font-serif text-foreground leading-none">{shopping.newOutfitCount}</p>
+                    <p className="text-[9px] uppercase tracking-wider text-muted-foreground mt-1">New outfits</p>
+                  </div>
+                  <div className="text-center">
+                    <p className="text-xl font-serif text-foreground leading-none">{shopping.styleAlignmentScore}</p>
+                    <p className="text-[9px] uppercase tracking-wider text-muted-foreground mt-1">Style match</p>
                   </div>
                 </div>
-              )}
-              {missing.length > 0 && (
-                <div className="mt-auto border-t border-border pt-4">
-                  <h4 className="text-[10px] uppercase tracking-wider text-foreground mb-2">To complete the look</h4>
-                  <ul className="space-y-1.5">
-                    {missing.slice(0, 3).map((piece: string, i: number) => (
-                      <li key={i} className="text-xs text-muted-foreground flex items-start gap-2">
-                        <div className="w-1 h-1 rounded-full bg-border mt-1.5 shrink-0" />
-                        {piece}
-                      </li>
-                    ))}
-                    {missing.length > 3 && (
-                      <li className="text-xs text-muted-foreground pl-3">+{missing.length - 3} more</li>
-                    )}
-                  </ul>
-                </div>
-              )}
-              {recreated.length === 0 && missing.length === 0 && !inspiration.analysisExplanation && (
-                <p className="text-xs text-muted-foreground mt-auto">Analysis pending…</p>
-              )}
-            </>
-          )}
+                {shopping.explanation && (
+                  <p className="text-sm text-muted-foreground italic leading-relaxed border-l-2 border-border pl-3">
+                    "{shopping.explanation}"
+                  </p>
+                )}
+              </div>
+            )}
 
-          <p className="text-[10px] text-muted-foreground mt-4 pt-4 border-t border-border/50">
-            {new Date(inspiration.createdAt).toLocaleDateString("en-GB", {
-              day: "numeric", month: "short", year: "numeric",
-            })}
-          </p>
+            {/* Board */}
+            {board && (
+              <div className="space-y-3">
+                <p className="text-xs text-muted-foreground">{board.analysedCount} pins analysed from board</p>
+                {board.recurringConcepts?.length > 0 && (
+                  <div className="flex flex-wrap gap-1.5">
+                    {board.recurringConcepts.map((c: string) => (
+                      <span key={c} className="text-[10px] px-2 py-0.5 bg-secondary text-foreground">{c}</span>
+                    ))}
+                  </div>
+                )}
+                {board.explanation && (
+                  <p className="text-sm text-muted-foreground italic leading-relaxed border-l-2 border-border pl-3">
+                    "{board.explanation}"
+                  </p>
+                )}
+              </div>
+            )}
+
+            {/* Outfit */}
+            {!isShoppingType && !board && (
+              <>
+                {inspiration.analysisExplanation && (
+                  <p className="text-sm text-muted-foreground italic leading-relaxed border-l-2 border-border pl-3">
+                    "{inspiration.analysisExplanation}"
+                  </p>
+                )}
+                {recreated.length > 0 && (
+                  <div className="space-y-2">
+                    <h3 className="text-[10px] uppercase tracking-wider text-muted-foreground">From your wardrobe</h3>
+                    <div className="grid grid-cols-4 gap-1.5">
+                      {recreated.map((item: any, i: number) => (
+                        <div key={i} className="aspect-square bg-secondary border border-border/50 overflow-hidden relative group/thumb">
+                          {item.wardrobeItem?.imageUrl ? (
+                            <>
+                              <RetryImage
+                                src={getImageSrc(item.wardrobeItem.imageUrl)}
+                                className="w-full h-full object-cover"
+                                alt={item.role}
+                              />
+                              <div className="absolute bottom-0 inset-x-0 py-1 bg-background/70 text-[8px] uppercase tracking-wider text-foreground text-center opacity-0 group-hover/thumb:opacity-100 transition-opacity">
+                                {item.role}
+                              </div>
+                            </>
+                          ) : (
+                            <div className="w-full h-full flex flex-col items-center justify-center text-[8px] text-muted-foreground uppercase gap-1">
+                              <span className="text-border text-base font-serif">+</span>
+                              {item.role}
+                            </div>
+                          )}
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                )}
+                {missing.length > 0 && (
+                  <div className="space-y-2">
+                    <h3 className="text-[10px] uppercase tracking-wider text-muted-foreground">To complete the look</h3>
+                    <ul className="space-y-1.5">
+                      {missing.map((piece: string, i: number) => (
+                        <li key={i} className="text-sm text-muted-foreground flex items-start gap-2">
+                          <span className="w-1 h-1 rounded-full bg-border mt-2 shrink-0" />
+                          {piece}
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                )}
+              </>
+            )}
+          </div>
         </div>
       </div>
+    </div>,
+    document.body
+  );
+}
+
+// ── Inspiration tile (small grid item) ────────────────────────────────────────
+function InspirationTile({
+  inspiration,
+  onClick,
+}: {
+  inspiration: InspirationItem;
+  onClick: () => void;
+}) {
+  return (
+    <div className="group relative aspect-[3/4] bg-secondary overflow-hidden cursor-pointer border border-border/40 hover:border-border transition-colors">
+      {/* Image */}
+      <RetryImage
+        src={getImageSrc(inspiration.imageUrl)}
+        alt="Inspiration"
+        className="w-full h-full object-cover transition-transform duration-300 group-hover:scale-[1.03]"
+        onClick={onClick}
+      />
+
+      {/* Source badge — top left */}
+      {inspiration.sourceType && inspiration.sourceType !== "upload" && (
+        <div className="absolute top-2 left-2 pointer-events-none">
+          <SourceBadge sourceType={inspiration.sourceType} />
+        </div>
+      )}
+
+      {/* External link — top right (only when sourceUrl present) */}
+      {inspiration.sourceUrl && (
+        <a
+          href={inspiration.sourceUrl}
+          target="_blank"
+          rel="noopener noreferrer"
+          onClick={(e) => e.stopPropagation()}
+          className="absolute top-2 right-2 w-6 h-6 bg-background/80 backdrop-blur-sm flex items-center justify-center text-foreground opacity-0 group-hover:opacity-100 transition-opacity hover:bg-background"
+          title="Open source"
+        >
+          <ExternalLink className="w-3 h-3" />
+        </a>
+      )}
+
+      {/* Style tags — bottom overlay on hover */}
+      {inspiration.styleDescriptors && inspiration.styleDescriptors.length > 0 && (
+        <div className="absolute bottom-0 inset-x-0 bg-gradient-to-t from-background/90 to-transparent px-2 pt-6 pb-2 translate-y-1 opacity-0 group-hover:opacity-100 group-hover:translate-y-0 transition-all duration-200 pointer-events-none">
+          <div className="flex flex-wrap gap-1">
+            {inspiration.styleDescriptors.slice(0, 3).map((tag) => (
+              <span key={tag} className="text-[8px] uppercase tracking-wider text-foreground/80">
+                {tag}
+              </span>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {/* Click target overlay */}
+      <button
+        className="absolute inset-0 w-full h-full"
+        onClick={onClick}
+        aria-label="View inspiration details"
+      />
     </div>
   );
 }
@@ -619,6 +766,7 @@ export default function InspirationPage() {
   const [isAnalyzing, setIsAnalyzing] = useState(false);
   const [latestResult, setLatestResult] = useState<PinterestAnalysisResult | UrlAnalysisResult | null>(null);
   const [latestImageUrl, setLatestImageUrl] = useState<string | null>(null);
+  const [selectedInspiration, setSelectedInspiration] = useState<InspirationItem | null>(null);
 
   const { uploadFile, isUploading } = useUpload();
   const analyzeMutation = useAnalyzePinterestImage();
@@ -653,7 +801,7 @@ export default function InspirationPage() {
     setLatestImageUrl(result.imageUrl);
   };
 
-  const handleDelete = (id: number) => {
+  const handleDelete = (_id: number) => {
     qc.invalidateQueries({ queryKey: getListInspirationsQueryKey() });
   };
 
@@ -670,9 +818,8 @@ export default function InspirationPage() {
         </p>
       </div>
 
-      {/* Add inspiration: image upload + URL input */}
+      {/* Add inspiration */}
       <div className="space-y-3">
-        {/* Image upload zone */}
         <div className="relative border border-dashed border-border bg-card/50 overflow-hidden hover:bg-secondary/30 transition-colors group">
           <input
             type="file"
@@ -682,9 +829,7 @@ export default function InspirationPage() {
             disabled={isBusy}
           />
           <div className="flex flex-col items-center justify-center py-10 text-center px-4">
-            <div
-              className={`w-12 h-12 rounded-full bg-secondary flex items-center justify-center mb-3 transition-transform ${isBusy ? "" : "group-hover:scale-110"}`}
-            >
+            <div className={`w-12 h-12 rounded-full bg-secondary flex items-center justify-center mb-3 transition-transform ${isBusy ? "" : "group-hover:scale-110"}`}>
               {isBusy ? (
                 <Sparkles className="w-5 h-5 text-foreground animate-pulse" />
               ) : (
@@ -700,14 +845,12 @@ export default function InspirationPage() {
           </div>
         </div>
 
-        {/* Divider */}
         <div className="flex items-center gap-3">
           <div className="flex-1 h-px bg-border" />
           <span className="text-xs text-muted-foreground uppercase tracking-wider">or paste a URL</span>
           <div className="flex-1 h-px bg-border" />
         </div>
 
-        {/* URL input */}
         <UrlInputBar onResult={handleUrlResult} disabled={isBusy} />
 
         <p className="text-[10px] text-muted-foreground">
@@ -720,36 +863,29 @@ export default function InspirationPage() {
         <AnalysisResultPanel result={latestResult} imageUrl={latestImageUrl} />
       )}
 
-      {/* My Style — concepts + contexts strip */}
+      {/* My Style */}
       <MyStyleSection />
 
-      {/* Saved inspirations */}
+      {/* Saved inspirations — tile grid */}
       {(hasHistory || isLoading) && (
-        <div className="space-y-6">
+        <div className="space-y-4">
           <h2 className="text-xl font-serif text-foreground border-b border-border pb-2">
             Saved Inspirations
           </h2>
 
           {isLoading ? (
-            <div className="space-y-6">
-              {[1, 2].map((i) => (
-                <div key={i} className="border border-border bg-card flex gap-0">
-                  <Skeleton className="w-2/5 aspect-[3/4] rounded-none" />
-                  <div className="flex-1 p-5 space-y-3">
-                    <Skeleton className="h-4 w-1/2 rounded-none" />
-                    <Skeleton className="h-3 w-full rounded-none" />
-                    <Skeleton className="h-3 w-4/5 rounded-none" />
-                  </div>
-                </div>
+            <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-2">
+              {[1, 2, 3, 4, 5, 6].map((i) => (
+                <Skeleton key={i} className="aspect-[3/4] rounded-none" />
               ))}
             </div>
           ) : (
-            <div className="space-y-6">
+            <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-2">
               {inspirations?.map((ins) => (
-                <InspirationCard
+                <InspirationTile
                   key={ins.id}
-                  ref={ins as any}
-                  onDelete={handleDelete}
+                  inspiration={ins as InspirationItem}
+                  onClick={() => setSelectedInspiration(ins as InspirationItem)}
                 />
               ))}
             </div>
@@ -765,6 +901,18 @@ export default function InspirationPage() {
             Upload an image or paste a URL from Pinterest, Instagram, or TikTok.
           </p>
         </div>
+      )}
+
+      {/* Detail modal */}
+      {selectedInspiration && (
+        <InspirationDetailModal
+          inspiration={selectedInspiration}
+          onClose={() => setSelectedInspiration(null)}
+          onDelete={(id) => {
+            handleDelete(id);
+            setSelectedInspiration(null);
+          }}
+        />
       )}
     </div>
   );
