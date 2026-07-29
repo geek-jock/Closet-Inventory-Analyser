@@ -95,7 +95,7 @@ router.post("/outfits/generate", requireAuth, async (req, res): Promise<void> =>
 
   try {
     const aiResponse = await openai.chat.completions.create({
-      model: "gpt-4o",
+      model: "gpt-5",
       response_format: { type: "json_object" },
       max_tokens: 2000,
       messages: [
@@ -216,7 +216,7 @@ router.post("/outfits/refine", requireAuth, async (req, res): Promise<void> => {
 
   try {
     const aiResponse = await openai.chat.completions.create({
-      model: "gpt-4o",
+      model: "gpt-5",
       response_format: { type: "json_object" },
       max_tokens: 1000,
       messages: [
@@ -328,7 +328,7 @@ router.post("/outfits/match-piece", requireAuth, async (req, res): Promise<void>
 
   try {
     const aiResponse = await openai.chat.completions.create({
-      model: "gpt-4o",
+      model: "gpt-5",
       response_format: { type: "json_object" },
       max_tokens: 1500,
       messages: [

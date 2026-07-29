@@ -148,7 +148,7 @@ router.post("/pinterest/analyze", requireAuth, async (req, res): Promise<void> =
         : "\n\nThe user has no wardrobe items yet.";
 
     const aiResponse = await openai.chat.completions.create({
-      model: "gpt-4o",
+      model: "gpt-5",
       response_format: { type: "json_object" },
       max_tokens: 1500,
       messages: [

@@ -214,7 +214,7 @@ router.post("/wardrobe/process-image", requireAuth, async (req, res): Promise<vo
 });
 
 // ── POST /wardrobe/extract-attributes ─────────────────────────────────────────
-// Use OpenAI Vision (gpt-4o) to extract clothing attributes from a stored image.
+// Use OpenAI Vision (gpt-5) to extract clothing attributes from a stored image.
 router.post("/wardrobe/extract-attributes", requireAuth, async (req, res): Promise<void> => {
   const userId = getUserId(req);
   const parsed = ExtractClothingAttributesBody.safeParse(req.body);
@@ -274,7 +274,7 @@ router.post("/wardrobe/extract-attributes", requireAuth, async (req, res): Promi
 
   try {
     const response = await openai.chat.completions.create({
-      model: "gpt-4o",
+      model: "gpt-5",
       response_format: { type: "json_object" },
       max_tokens: 600,
       messages: [
@@ -383,7 +383,7 @@ router.post("/wardrobe/search", requireAuth, async (req, res): Promise<void> => 
 
   try {
     const response = await openai.chat.completions.create({
-      model: "gpt-4o",
+      model: "gpt-5",
       response_format: { type: "json_object" },
       max_tokens: 500,
       messages: [
