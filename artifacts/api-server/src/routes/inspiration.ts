@@ -96,7 +96,7 @@ async function analyzeOutfitImage(
   const aiResponse = await openai.chat.completions.create({
     model: "gpt-5",
     response_format: { type: "json_object" },
-    max_tokens: 1500,
+    max_completion_tokens: 1500,
     messages: [
       {
         role: "system",
@@ -179,7 +179,7 @@ async function analyzeShoppingUrl(
   const aiResponse = await openai.chat.completions.create({
     model: "gpt-5",
     response_format: { type: "json_object" },
-    max_tokens: 1200,
+    max_completion_tokens: 1200,
     messages: [
       {
         role: "system",
@@ -297,7 +297,7 @@ async function analyzePinterestBoard(
   const aiResponse = await openai.chat.completions.create({
     model: "gpt-5",
     response_format: { type: "json_object" },
-    max_tokens: 1500,
+    max_completion_tokens: 1500,
     messages: [
       {
         role: "system",
