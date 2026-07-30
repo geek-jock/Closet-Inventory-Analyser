@@ -2194,6 +2194,9 @@ function PiecesTab({
 
   const visibleCategories = PIECE_CATEGORY_ORDER.filter((c) => byCategory.has(c));
 
+  // Colour-variant clusters (Tops tank/crop + Bottoms pant/jean only)
+  const variantClusters = buildVariantClusters(byCategory, overridesMap);
+
   return (
     <>
       {/* Filter header — chips + filter button */}
@@ -2272,19 +2275,39 @@ function PiecesTab({
                 <span className="text-[10px] text-muted-foreground">{items.length}</span>
               </div>
               <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-2">
-                {items.map((piece, i) => (
-                  <PieceTile
-                    key={i}
-                    piece={piece}
-                    currentCategory={cat}
-                    isOverridden={overridesMap.has(piece.label.toLowerCase().trim())}
-                    isRejected={rejectedLabels.has(piece.label.toLowerCase().trim())}
-                    onCategoryChange={(newCat) => handleCategoryChange(piece.label, newCat)}
-                    onReject={() => rejectPiece(piece.label)}
-                    onRestore={() => restorePiece(piece.label)}
-                    onClick={() => setSelected(piece)}
-                  />
-                ))}
+                {items
+                  .filter((piece) => !variantClusters.isNonPrimary(piece))
+                  .map((piece, i) => {
+                    const cluster = variantClusters.getCluster(piece);
+                    if (cluster) {
+                      return (
+                        <ClusteredPieceTile
+                          key={piece.label}
+                          cluster={cluster}
+                          cat={cat}
+                          overridesMap={overridesMap}
+                          rejectedLabels={rejectedLabels}
+                          onReject={rejectPiece}
+                          onRestore={restorePiece}
+                          onCategoryChange={handleCategoryChange}
+                          onClick={setSelected}
+                        />
+                      );
+                    }
+                    return (
+                      <PieceTile
+                        key={i}
+                        piece={piece}
+                        currentCategory={cat}
+                        isOverridden={overridesMap.has(piece.label.toLowerCase().trim())}
+                        isRejected={rejectedLabels.has(piece.label.toLowerCase().trim())}
+                        onCategoryChange={(newCat) => handleCategoryChange(piece.label, newCat)}
+                        onReject={() => rejectPiece(piece.label)}
+                        onRestore={() => restorePiece(piece.label)}
+                        onClick={() => setSelected(piece)}
+                      />
+                    );
+                  })}
               </div>
             </div>
           );
@@ -2822,3 +2845,249 @@ const CATEGORY_DISPLAY_LABELS: Partial<Record<PieceCategory, string>> = {
   Outerwear: "Outerwear & Coats",
   Gym: "Gym Wear",
 };
+
+// ── Colour-variant clustering ─────────────────────────────────────────────────
+
+/** Colour words stripped before computing a piece's "shape key". */
+const COLOUR_STRIP_RE =
+  /\b(white|black|gr[ae]y|beige|cream|ivory|ecru|nude|navy|blue|red|green|brown|tan|camel|caramel|rust|terracotta|sage|mint|blush|mauve|purple|lilac|lavender|yellow|orange|gold|silver|teal|olive|burgundy|wine|cobalt|coral|peach|taupe|khaki|charcoal|warm|cool|light|dark|bright|pale|deep|rich|muted|off)\b/gi;
+
+const SHAPE_KEY_STOP_WORDS = new Set([
+  "or","and","the","a","an","in","to","with","of","for","at","by","on","its",
+  "this","that","from","define","balance","volume","look","style","sleek",
+  "fitted","relaxed","oversized","structured",
+]);
+
+/** Jaccard threshold above which two pieces are treated as colour variants. */
+const VARIANT_CLUSTER_THRESHOLD = 0.45;
+
+const CLUSTERABLE_TOPS_RE = /tank|crop|sleeveless|bralette|cami|bodysuit/;
+const CLUSTERABLE_BOTTOMS_RE = /pant|trouser|jean|culotte|palazzo|legging/;
+
+function computeShapeKey(label: string): string[] {
+  return label
+    .toLowerCase()
+    .replace(COLOUR_STRIP_RE, " ")
+    .replace(/[^a-z\s]/g, " ")
+    .split(/\s+/)
+    .filter((w) => w.length > 2 && !SHAPE_KEY_STOP_WORDS.has(w));
+}
+
+function jaccardSimilarity(a: string[], b: string[]): number {
+  if (a.length === 0 && b.length === 0) return 1;
+  if (a.length === 0 || b.length === 0) return 0;
+  const setA = new Set(a);
+  const setB = new Set(b);
+  let inter = 0;
+  for (const w of setA) if (setB.has(w)) inter++;
+  return inter / (setA.size + setB.size - inter);
+}
+
+function isVariantClusterable(cat: PieceCategory, label: string): boolean {
+  const l = label.toLowerCase();
+  if (cat === "Tops") return CLUSTERABLE_TOPS_RE.test(l);
+  if (cat === "Bottoms") return CLUSTERABLE_BOTTOMS_RE.test(l);
+  return false;
+}
+
+interface VariantCluster {
+  primary: PieceEntry;
+  variants: PieceEntry[]; // all pieces incl. primary, sorted by sourceCount desc
+}
+
+interface VariantClusterMap {
+  /** Returns cluster if piece is the designated primary; undefined otherwise. */
+  getCluster(piece: PieceEntry): VariantCluster | undefined;
+  /** Returns true if this piece is a non-primary variant (skip in main grid). */
+  isNonPrimary(piece: PieceEntry): boolean;
+}
+
+function buildVariantClusters(
+  byCategory: Map<PieceCategory, PieceEntry[]>,
+  overridesMap: Map<string, PieceCategory>,
+): VariantClusterMap {
+  const clusterOf = new Map<string, VariantCluster>();
+  const nonPrimaryKeys = new Set<string>();
+
+  for (const cat of ["Tops", "Bottoms"] as const) {
+    const items = byCategory.get(cat) ?? [];
+    const eligible = items.filter((p) => {
+      const key = p.label.toLowerCase().trim();
+      const effectiveCat = overridesMap.get(key) ?? cat;
+      return effectiveCat === cat && isVariantClusterable(cat, p.label);
+    });
+    const keys = eligible.map((p) => computeShapeKey(p.label));
+
+    const visited = new Set<number>();
+    for (let i = 0; i < eligible.length; i++) {
+      if (visited.has(i)) continue;
+      const group: PieceEntry[] = [eligible[i]];
+      visited.add(i);
+      for (let j = i + 1; j < eligible.length; j++) {
+        if (visited.has(j)) continue;
+        if (jaccardSimilarity(keys[i], keys[j]) >= VARIANT_CLUSTER_THRESHOLD) {
+          group.push(eligible[j]);
+          visited.add(j);
+        }
+      }
+      if (group.length < 2) continue;
+
+      group.sort((a, b) => b.sourceCount - a.sourceCount);
+      const cluster: VariantCluster = { primary: group[0], variants: group };
+      for (let k = 0; k < group.length; k++) {
+        const key = group[k].label.toLowerCase().trim();
+        clusterOf.set(key, cluster);
+        if (k > 0) nonPrimaryKeys.add(key);
+      }
+    }
+  }
+
+  return {
+    getCluster: (p) => {
+      const key = p.label.toLowerCase().trim();
+      return nonPrimaryKeys.has(key) ? undefined : clusterOf.get(key);
+    },
+    isNonPrimary: (p) => nonPrimaryKeys.has(p.label.toLowerCase().trim()),
+  };
+}
+
+// ── Variant mini-tile (shown in expanded strip) ───────────────────────────────
+
+function VariantMiniTile({
+  piece,
+  isPrimary,
+  onClick,
+}: {
+  piece: PieceEntry;
+  isPrimary: boolean;
+  onClick: () => void;
+}) {
+  const cropSourceUrl = piece.sourceImageUrls[0] ?? "";
+  const needsCrop = !piece.wardrobeImageUrl && cropSourceUrl !== "";
+
+  const cropQuery = useQuery({
+    queryKey: ["piece-crop", cropSourceUrl, piece.label.toLowerCase()],
+    queryFn: () => cropPiece({ imageUrl: cropSourceUrl, pieceLabel: piece.label }),
+    enabled: needsCrop,
+    retry: false,
+    staleTime: Infinity,
+    gcTime: Infinity,
+  });
+
+  const displayImage = piece.wardrobeImageUrl
+    ? getImageSrc(piece.wardrobeImageUrl)
+    : (cropQuery.data?.dataUrl ?? (cropSourceUrl ? getImageSrc(cropSourceUrl) : null));
+
+  return (
+    <button
+      onClick={onClick}
+      className={`shrink-0 flex flex-col gap-1 transition-opacity ${
+        isPrimary ? "ring-1 ring-foreground ring-offset-1" : "opacity-65 hover:opacity-100"
+      }`}
+      title={piece.label}
+    >
+      <div className="w-14 aspect-[4/5] bg-[#f2f2f2] overflow-hidden relative">
+        {displayImage ? (
+          <img src={displayImage} alt={piece.label} className="w-full h-full object-cover" />
+        ) : (
+          <div className="w-full h-full bg-secondary" />
+        )}
+        {piece.inWardrobe && (
+          <div className="absolute bottom-0 inset-x-0 bg-foreground/80 text-background text-[7px] text-center py-0.5 leading-none">
+            ✓
+          </div>
+        )}
+      </div>
+    </button>
+  );
+}
+
+// ── Clustered piece tile (stacked card + inline expand) ───────────────────────
+
+function ClusteredPieceTile({
+  cluster,
+  cat,
+  overridesMap,
+  rejectedLabels,
+  onReject,
+  onRestore,
+  onCategoryChange,
+  onClick,
+}: {
+  cluster: VariantCluster;
+  cat: PieceCategory;
+  overridesMap: Map<string, PieceCategory>;
+  rejectedLabels: Set<string>;
+  onReject: (label: string) => void;
+  onRestore: (label: string) => void;
+  onCategoryChange: (label: string, cat: PieceCategory) => void;
+  onClick: (piece: PieceEntry) => void;
+}) {
+  const [expanded, setExpanded] = useState(false);
+  const { primary, variants } = cluster;
+  const overrideKey = primary.label.toLowerCase().trim();
+  const currentCategory = overridesMap.get(overrideKey) ?? cat;
+
+  return (
+    <div className="flex flex-col gap-0">
+      {/* Stacked card visual + primary tile */}
+      <div className="relative overflow-visible">
+        {/* Ghost layers — rendered before primary so they sit behind it */}
+        {variants.length >= 3 && (
+          <div
+            className="absolute bg-[#c4c4c4]"
+            style={{ top: "6px", left: "6px", right: "-6px", bottom: "-6px" }}
+          />
+        )}
+        {variants.length >= 2 && (
+          <div
+            className="absolute bg-[#dcdcdc]"
+            style={{ top: "3px", left: "3px", right: "-3px", bottom: "-3px" }}
+          />
+        )}
+
+        <div className="relative" style={{ zIndex: 1 }}>
+          <PieceTile
+            piece={primary}
+            currentCategory={currentCategory}
+            isOverridden={overridesMap.has(overrideKey)}
+            isRejected={rejectedLabels.has(overrideKey)}
+            onCategoryChange={(newCat) => onCategoryChange(primary.label, newCat)}
+            onReject={() => onReject(primary.label)}
+            onRestore={() => onRestore(primary.label)}
+            onClick={() => setExpanded((v) => !v)}
+          />
+        </div>
+
+        {/* +N badge — hidden when expanded so it doesn't overlap the strip */}
+        {!expanded && (
+          <div
+            className="absolute top-2 left-2 bg-foreground/90 text-background text-[9px] font-medium px-1.5 py-0.5 tracking-widest pointer-events-none"
+            style={{ zIndex: 2 }}
+          >
+            +{variants.length - 1}
+          </div>
+        )}
+      </div>
+
+      {/* Inline expanded variant strip */}
+      {expanded && (
+        <div className="mt-2 overflow-x-auto scrollbar-none">
+          <p className="text-[9px] text-muted-foreground uppercase tracking-widest mb-1.5">
+            {variants.length} variants — tap to view
+          </p>
+          <div className="flex gap-1.5 pb-1">
+            {variants.map((piece) => (
+              <VariantMiniTile
+                key={piece.label}
+                piece={piece}
+                isPrimary={piece.label === primary.label}
+                onClick={() => onClick(piece)}
+              />
+            ))}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
