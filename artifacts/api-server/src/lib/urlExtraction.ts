@@ -416,9 +416,17 @@ async function fetchPinterestBoardViaRss(boardUrl: string): Promise<PinterestPin
       const linkMatch = item.match(/<link[^>]*>\s*(https:\/\/[^\s<]+)\s*<\/link>/i);
       const pinUrl = linkMatch?.[1]?.trim() ?? null;
 
-      // Image: media:thumbnail attribute, then img src in description CDATA
+      // Image: media:thumbnail attribute first, then img src in description.
+      // The description is HTML-encoded (&lt;img src=&quot;...&quot;&gt;), so
+      // decode entities before running the src regex.
       const thumbMatch = item.match(/<media:thumbnail[^>]+url=["']([^"']+)["']/i);
-      const descImgMatch = item.match(/src=["'](https:\/\/i\.pinimg\.com\/[^"']+)["']/i);
+      const descDecoded = item
+        .replace(/&quot;/g, '"')
+        .replace(/&apos;/g, "'")
+        .replace(/&lt;/g, "<")
+        .replace(/&gt;/g, ">")
+        .replace(/&amp;/g, "&");
+      const descImgMatch = descDecoded.match(/src=["'](https:\/\/i\.pinimg\.com\/[^"']+)["']/i);
 
       const rawImage = thumbMatch?.[1] ?? descImgMatch?.[1];
       if (!rawImage) continue;
