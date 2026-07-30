@@ -37,4 +37,9 @@ export const insertWardrobeItemSchema = createInsertSchema(wardrobeItemsTable).o
   updatedAt: true,
 });
 export type InsertWardrobeItem = z.infer<typeof insertWardrobeItemSchema>;
-export type WardrobeItem = typeof wardrobeItemsTable.$inferSelect;
+// Explicit type so the embedding columns survive TypeScript project-reference
+// boundaries (the vector() column type doesn't always propagate via .d.ts inference).
+export type WardrobeItem = Omit<typeof wardrobeItemsTable.$inferSelect, "embeddingVector" | "embeddingText"> & {
+  embeddingVector: number[] | null;
+  embeddingText: string | null;
+};

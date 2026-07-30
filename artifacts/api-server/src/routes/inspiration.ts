@@ -688,8 +688,10 @@ router.get("/inspiration/board-status/:jobId", requireAuth, async (req, res): Pr
     total: job.total,
     processed: job.processed,
     saved: job.saved,
+    skipped: job.processed - job.saved,
     done: job.status === "done" || job.status === "failed",
     firstImageUrl: job.firstImageUrl,
+    boardUrl: job.boardUrl,
   });
 });
 

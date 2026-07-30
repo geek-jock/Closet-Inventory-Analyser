@@ -699,28 +699,33 @@ interface BoardJobState {
   total: number;
   processed: number;
   saved: number;
+  skipped: number;
   done: boolean;
 }
 
 function BoardImportProgress({
   job,
   onDone,
+  onRetry,
 }: {
   job: BoardJobState;
   onDone: () => void;
+  onRetry: (boardUrl: string) => void;
 }) {
   const pct = job.total > 0 ? Math.round((job.processed / job.total) * 100) : 0;
   const isDone = job.done;
+  const hasSkipped = isDone && job.skipped > 0;
+  const allSaved = isDone && job.skipped === 0;
 
+  // Auto-dismiss only when everything was saved — hold open if there were failures
   useEffect(() => {
-    if (!isDone) return;
-    // Small delay so user sees the completed state before it hides
+    if (!allSaved) return;
     const t = setTimeout(onDone, 2000);
     return () => clearTimeout(t);
-  }, [isDone, onDone]);
+  }, [allSaved, onDone]);
 
   return (
-    <div className="border border-border bg-card p-5 animate-in fade-in slide-in-from-bottom-4 duration-500 space-y-4">
+    <div className={`border bg-card p-5 animate-in fade-in slide-in-from-bottom-4 duration-500 space-y-4 ${hasSkipped ? "border-amber-300" : "border-border"}`}>
       <div className="flex items-center gap-3">
         {job.firstImageUrl && (
           <div className="w-12 h-16 bg-secondary shrink-0 overflow-hidden border border-border">
@@ -733,29 +738,61 @@ function BoardImportProgress({
         )}
         <div className="flex-1 min-w-0">
           <div className="flex items-center justify-between mb-1">
-            <p className="text-sm font-medium text-foreground">
-              {isDone
-                ? `Done — ${job.saved} pin${job.saved !== 1 ? "s" : ""} saved`
-                : "Importing pins from board…"}
+            <p className={`text-sm font-medium ${hasSkipped ? "text-amber-700" : "text-foreground"}`}>
+              {!isDone && "Importing pins from board…"}
+              {allSaved && `Done — ${job.saved} pin${job.saved !== 1 ? "s" : ""} saved`}
+              {hasSkipped && `${job.saved} saved · ${job.skipped} failed`}
             </p>
             <span className="text-xs text-muted-foreground tabular-nums">
               {job.processed}/{job.total}
             </span>
           </div>
+
           {/* Progress bar */}
           <div className="h-1 bg-secondary w-full overflow-hidden">
             <div
-              className="h-full bg-foreground transition-all duration-500"
+              className={`h-full transition-all duration-500 ${hasSkipped ? "bg-amber-400" : "bg-foreground"}`}
               style={{ width: `${isDone ? 100 : pct}%` }}
             />
           </div>
+
           {!isDone && (
             <p className="text-[10px] text-muted-foreground mt-1.5">
               Each pin is analysed individually — this may take a minute.
             </p>
           )}
+
+          {hasSkipped && (
+            <p className="text-[10px] text-amber-600 mt-1.5">
+              Some pins couldn't be analysed. Retry to attempt them again — already-saved pins won't be duplicated.
+            </p>
+          )}
         </div>
       </div>
+
+      {/* QC action row */}
+      {isDone && (
+        <div className="flex items-center gap-2 pt-1">
+          {hasSkipped && (
+            <Button
+              size="sm"
+              variant="outline"
+              className="text-xs h-7 border-amber-300 text-amber-700 hover:bg-amber-50"
+              onClick={() => onRetry(job.boardUrl)}
+            >
+              Retry {job.skipped} failed pin{job.skipped !== 1 ? "s" : ""}
+            </Button>
+          )}
+          <Button
+            size="sm"
+            variant="ghost"
+            className="text-xs h-7 text-muted-foreground ml-auto"
+            onClick={onDone}
+          >
+            Dismiss
+          </Button>
+        </div>
+      )}
     </div>
   );
 }
@@ -841,6 +878,7 @@ export default function InspirationPage() {
 
   const { uploadFile, isUploading } = useUpload();
   const analyzeMutation = useAnalyzePinterestImage();
+  const urlAnalyzeMutation = useAnalyzeInspirationUrl();
   const qc = useQueryClient();
 
   const { data: inspirations, isLoading } = useListInspirations();
@@ -861,7 +899,8 @@ export default function InspirationPage() {
         if (!r.ok) { stopPolling(); return; }
         const data = await r.json() as {
           status: string; total: number; processed: number;
-          saved: number; done: boolean; firstImageUrl: string;
+          saved: number; skipped: number; done: boolean;
+          firstImageUrl: string; boardUrl: string;
         };
         setBoardJob((prev) => prev ? { ...prev, ...data } : null);
         if (data.done) {
@@ -897,6 +936,18 @@ export default function InspirationPage() {
     }
   };
 
+  const handleRetryBoard = useCallback(async (boardUrl: string) => {
+    setBoardJob(null);
+    try {
+      const result = await urlAnalyzeMutation.mutateAsync({ data: { url: boardUrl } });
+      handleUrlResult(result);
+    } catch (err) {
+      console.error("Board retry failed:", err);
+    }
+  // handleUrlResult is stable (defined below in same scope; no deps change it)
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [urlAnalyzeMutation]);
+
   const handleUrlResult = (result: UrlAnalysisResult) => {
     if ((result as any).jobId) {
       // Board import — show progress bar and start polling
@@ -908,6 +959,7 @@ export default function InspirationPage() {
         total: result.boardSummary?.pinCount ?? 0,
         processed: 0,
         saved: 0,
+        skipped: 0,
         done: false,
       });
       startPolling(jobId);
@@ -979,6 +1031,7 @@ export default function InspirationPage() {
         <BoardImportProgress
           job={boardJob}
           onDone={() => setBoardJob(null)}
+          onRetry={handleRetryBoard}
         />
       )}
 
