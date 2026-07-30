@@ -92,6 +92,99 @@ function TrendIcon({ trend }: { trend: string }) {
   return <Minus className="w-3 h-3 text-muted-foreground/40" />;
 }
 
+// ── ConceptCollage ─────────────────────────────────────────────────────────────
+function ConceptCollage({
+  images,
+  name,
+  className,
+}: {
+  images: string[];
+  name: string;
+  className?: string;
+}) {
+  const imgs = images.slice(0, 4);
+
+  if (imgs.length >= 3) {
+    // 2×2 collage (use up to 4 images)
+    const cells = imgs.length === 4 ? imgs : [...imgs, imgs[0]];
+    return (
+      <div className={`grid grid-cols-2 grid-rows-2 gap-px bg-border ${className ?? ""}`}>
+        {cells.slice(0, 4).map((src, i) => (
+          <RetryImage
+            key={i}
+            src={getImageSrc(src)}
+            alt={`${name} ${i + 1}`}
+            className="w-full h-full object-cover"
+          />
+        ))}
+      </div>
+    );
+  }
+
+  if (imgs.length === 2) {
+    // 1 large left + 1 right
+    return (
+      <div className={`grid grid-cols-2 gap-px bg-border ${className ?? ""}`}>
+        {imgs.map((src, i) => (
+          <RetryImage
+            key={i}
+            src={getImageSrc(src)}
+            alt={`${name} ${i + 1}`}
+            className="w-full h-full object-cover"
+          />
+        ))}
+      </div>
+    );
+  }
+
+  if (imgs.length === 1) {
+    return (
+      <RetryImage
+        src={getImageSrc(imgs[0])}
+        alt={name}
+        className={`w-full h-full object-cover ${className ?? ""}`}
+      />
+    );
+  }
+
+  return (
+    <div className={`flex items-center justify-center bg-secondary ${className ?? ""}`}>
+      <Sparkles className="w-5 h-5 text-muted-foreground/30" strokeWidth={1} />
+    </div>
+  );
+}
+
+// ── StyleStrengthBar ───────────────────────────────────────────────────────────
+function StyleStrengthBar({ proportion }: { proportion: number }) {
+  const pct = Math.max(0, Math.min(1, proportion)) * 100;
+  return (
+    <div className="h-[2px] w-full bg-border">
+      <div
+        className="h-full bg-primary transition-all duration-700"
+        style={{ width: `${pct}%` }}
+      />
+    </div>
+  );
+}
+
+// ── derive a short tagline from the concept name ───────────────────────────────
+function deriveTagline(name: string): string {
+  const lower = name.toLowerCase();
+  if (lower.includes("minimal")) return "Less is everything.";
+  if (lower.includes("casual")) return "Effortless every day.";
+  if (lower.includes("street")) return "The city as runway.";
+  if (lower.includes("romantic")) return "Soft details, strong feeling.";
+  if (lower.includes("classic") || lower.includes("timeless")) return "Enduring over trending.";
+  if (lower.includes("bold") || lower.includes("avant")) return "Dressing as declaration.";
+  if (lower.includes("bohemian") || lower.includes("boho")) return "Free spirit, layered stories.";
+  if (lower.includes("sport") || lower.includes("athlet")) return "Movement as aesthetic.";
+  if (lower.includes("luxe") || lower.includes("luxury")) return "Quality speaks first.";
+  if (lower.includes("dark") || lower.includes("goth") || lower.includes("edge")) return "Intention in every shadow.";
+  if (lower.includes("coastal") || lower.includes("beach")) return "Salt air, easy living.";
+  if (lower.includes("vintage") || lower.includes("retro")) return "History worn forward.";
+  return "A signature all your own.";
+}
+
 // ── RetryImage ────────────────────────────────────────────────────────────────
 interface RetryImageProps extends React.ImgHTMLAttributes<HTMLImageElement> {
   src: string;
@@ -146,29 +239,28 @@ function RetryImage({ src, alt, className, fallback, ...props }: RetryImageProps
 function ConceptCard({
   node,
   onClick,
+  proportion,
+  animationDelay,
 }: {
   node: StyleConceptNode;
   onClick: () => void;
+  proportion: number;
+  animationDelay?: number;
 }) {
   return (
     <button
       onClick={onClick}
-      className="flex flex-col bg-card border border-border overflow-hidden text-left hover:border-foreground/30 transition-colors group"
+      className="flex flex-col bg-card border border-border overflow-hidden text-left hover:border-foreground/30 transition-colors group animate-in fade-in slide-in-from-bottom-2 duration-500 fill-mode-both"
+      style={{ animationDelay: animationDelay !== undefined ? `${animationDelay}ms` : undefined }}
     >
-      {node.exampleImages && node.exampleImages.length > 0 ? (
-        <div className="aspect-[3/2] bg-secondary overflow-hidden">
-          <RetryImage
-            src={getImageSrc(node.exampleImages[0])}
-            alt={node.name}
-            className="w-full h-full object-cover transition-transform duration-300 group-hover:scale-[1.03]"
-          />
-        </div>
-      ) : (
-        <div className="aspect-[3/2] bg-secondary flex items-center justify-center">
-          <Sparkles className="w-5 h-5 text-muted-foreground/30" strokeWidth={1} />
-        </div>
-      )}
-      <div className="p-3 space-y-1.5">
+      <div className="aspect-[3/2] bg-secondary overflow-hidden">
+        <ConceptCollage
+          images={node.exampleImages ?? []}
+          name={node.name}
+          className="w-full h-full transition-transform duration-300 group-hover:scale-[1.03]"
+        />
+      </div>
+      <div className="p-3 space-y-1.5 flex-1">
         <div className="flex items-center justify-between gap-1">
           <p className="text-xs font-medium text-foreground leading-tight">{node.name}</p>
           <TrendIcon trend={node.trend} />
@@ -177,6 +269,53 @@ function ConceptCard({
           {node.occurrenceCount} {node.occurrenceCount === 1 ? "save" : "saves"}
         </p>
       </div>
+      <StyleStrengthBar proportion={proportion} />
+    </button>
+  );
+}
+
+function HeroConceptCard({
+  node,
+  onClick,
+  proportion,
+}: {
+  node: StyleConceptNode;
+  onClick: () => void;
+  proportion: number;
+}) {
+  return (
+    <button
+      onClick={onClick}
+      className="w-full flex flex-col bg-card border border-border overflow-hidden text-left hover:border-foreground/30 transition-colors group animate-in fade-in slide-in-from-bottom-2 duration-500 fill-mode-both"
+    >
+      <div className="aspect-video w-full bg-secondary overflow-hidden relative">
+        <ConceptCollage
+          images={node.exampleImages ?? []}
+          name={node.name}
+          className="w-full h-full transition-transform duration-500 group-hover:scale-[1.02]"
+        />
+        {/* gradient scrim */}
+        <div className="absolute inset-0 bg-gradient-to-t from-black/60 via-black/10 to-transparent" />
+        <div className="absolute bottom-0 left-0 right-0 p-5">
+          <div className="flex items-end justify-between gap-3">
+            <div className="space-y-1">
+              <p className="text-[10px] uppercase tracking-widest text-white/60">Top style</p>
+              <h2 className="text-2xl font-serif text-white leading-tight">{node.name}</h2>
+              <p className="text-xs text-white/70 italic">{deriveTagline(node.name)}</p>
+            </div>
+            <div className="shrink-0 flex items-center gap-1 pb-0.5">
+              <TrendIcon trend={node.trend} />
+            </div>
+          </div>
+        </div>
+      </div>
+      <div className="px-5 py-3 flex items-center justify-between gap-4">
+        <p className="text-[10px] text-muted-foreground">
+          {node.occurrenceCount} {node.occurrenceCount === 1 ? "save" : "saves"}
+        </p>
+        <p className="text-[10px] text-muted-foreground uppercase tracking-wider">Your dominant style</p>
+      </div>
+      <StyleStrengthBar proportion={proportion} />
     </button>
   );
 }
@@ -204,6 +343,9 @@ function StyleDetailView({
     qc.invalidateQueries({ queryKey: getListInspirationsQueryKey() });
   };
 
+  const headerImage = node.exampleImages?.[0];
+  const filmstripImages = node.exampleImages?.slice(1) ?? [];
+
   return (
     <div className="space-y-6 animate-in fade-in slide-in-from-right-4 duration-300">
       {/* Back button */}
@@ -215,33 +357,50 @@ function StyleDetailView({
         All styles
       </button>
 
-      {/* Style header */}
-      <div className="space-y-4">
-        <div className="flex items-start gap-4">
-          {node.exampleImages && node.exampleImages.length > 0 && (
-            <div className="w-20 aspect-[3/2] bg-secondary overflow-hidden border border-border shrink-0">
-              <RetryImage
-                src={getImageSrc(node.exampleImages[0])}
-                alt={node.name}
-                className="w-full h-full object-cover"
-              />
-            </div>
-          )}
-          <div className="flex-1 min-w-0 space-y-2">
-            <div className="flex items-center gap-2">
-              <h2 className="text-2xl font-serif text-foreground">{node.name}</h2>
-              <TrendIcon trend={node.trend} />
-            </div>
-            <p className="text-xs text-muted-foreground">
-              {node.occurrenceCount} {node.occurrenceCount === 1 ? "save" : "saves"}
-            </p>
+      {/* Full-bleed header */}
+      <div className="relative w-full aspect-video bg-secondary overflow-hidden border border-border">
+        {headerImage ? (
+          <RetryImage
+            src={getImageSrc(headerImage)}
+            alt={node.name}
+            className="w-full h-full object-cover"
+          />
+        ) : (
+          <div className="w-full h-full flex items-center justify-center">
+            <Sparkles className="w-10 h-10 text-muted-foreground/30" strokeWidth={1} />
           </div>
+        )}
+        {/* gradient scrim */}
+        <div className="absolute inset-0 bg-gradient-to-t from-black/70 via-black/10 to-transparent" />
+        <div className="absolute bottom-0 left-0 right-0 p-5 space-y-1">
+          <div className="flex items-end gap-2">
+            <h2 className="text-2xl font-serif text-white leading-tight">{node.name}</h2>
+            <div className="pb-0.5"><TrendIcon trend={node.trend} /></div>
+          </div>
+          <p className="text-xs text-white/60">
+            {node.occurrenceCount} {node.occurrenceCount === 1 ? "save" : "saves"}
+          </p>
         </div>
       </div>
 
+      {/* Filmstrip of remaining example images */}
+      {filmstripImages.length > 0 && (
+        <div className="flex gap-2 overflow-x-auto pb-1 scrollbar-none">
+          {filmstripImages.map((src, i) => (
+            <div key={i} className="aspect-square w-16 shrink-0 bg-secondary overflow-hidden border border-border">
+              <RetryImage
+                src={getImageSrc(src)}
+                alt={`${node.name} ${i + 2}`}
+                className="w-full h-full object-cover"
+              />
+            </div>
+          ))}
+        </div>
+      )}
+
       {/* Pins for this style */}
       <div className="space-y-3">
-        <h3 className="text-sm font-medium text-foreground uppercase tracking-wider text-[11px] text-muted-foreground">
+        <h3 className="text-[11px] font-medium text-muted-foreground uppercase tracking-wider">
           Saved pins with this style
         </h3>
         {matchingPins.length === 0 ? (
@@ -250,7 +409,7 @@ function StyleDetailView({
             <p className="text-sm text-muted-foreground">No saved pins matched to this style yet.</p>
           </div>
         ) : (
-          <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-2">
+          <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-1.5">
             {matchingPins.map((ins) => (
               <InspirationTile
                 key={ins.id}
@@ -1557,6 +1716,7 @@ function StylesTab({
 }) {
   const { data: profile, isLoading } = useGetStyleProfile();
   const [selectedConcept, setSelectedConcept] = useState<StyleConceptNode | null>(null);
+  const [selectedContext, setSelectedContext] = useState<string | null>(null);
 
   if (selectedConcept) {
     return (
@@ -1570,24 +1730,27 @@ function StylesTab({
 
   if (isLoading) {
     return (
-      <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-3">
-        {[1, 2, 3, 4, 5, 6].map((i) => (
-          <div key={i} className="border border-border">
-            <Skeleton className="aspect-[3/2] rounded-none" />
-            <div className="p-3 space-y-1.5">
-              <Skeleton className="h-3 w-20 rounded-none" />
-              <Skeleton className="h-2 w-10 rounded-none" />
+      <div className="space-y-3">
+        <Skeleton className="w-full aspect-video rounded-none" />
+        <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-3">
+          {[1, 2, 3, 4, 5, 6].map((i) => (
+            <div key={i} className="border border-border">
+              <Skeleton className="aspect-[3/2] rounded-none" />
+              <div className="p-3 space-y-1.5">
+                <Skeleton className="h-3 w-20 rounded-none" />
+                <Skeleton className="h-2 w-10 rounded-none" />
+              </div>
             </div>
-          </div>
-        ))}
+          ))}
+        </div>
       </div>
     );
   }
 
-  const concepts = profile?.concepts ?? [];
+  const allConcepts = profile?.concepts ?? [];
   const contexts = profile?.contexts ?? [];
 
-  if (concepts.length === 0 && contexts.length === 0) {
+  if (allConcepts.length === 0 && contexts.length === 0) {
     return (
       <div className="py-16 text-center border border-border bg-card/30">
         <Sparkles className="w-10 h-10 text-muted-foreground/30 mx-auto mb-4" strokeWidth={1} />
@@ -1599,35 +1762,103 @@ function StylesTab({
     );
   }
 
+  // Sort concepts by occurrenceCount descending
+  const sortedConcepts = [...allConcepts].sort((a, b) => b.occurrenceCount - a.occurrenceCount);
+  const heroConcept = sortedConcepts[0];
+  const restConcepts = sortedConcepts.slice(1);
+
+  // Compute total saves for proportion bars
+  const totalSaves = allConcepts.reduce((sum, c) => sum + c.occurrenceCount, 0) || 1;
+
+  // Filter concepts by selected occasion context
+  // We fall back to showing all if no context overlap data
+  const filteredRest = selectedContext
+    ? restConcepts.filter((c) => {
+        const pins = inspirations.filter((ins) =>
+          ins.styleDescriptors?.some((d) => d.toLowerCase() === c.name.toLowerCase())
+        );
+        return pins.some((ins) =>
+          ins.styleDescriptors?.some((d) => d.toLowerCase() === selectedContext.toLowerCase())
+        );
+      })
+    : restConcepts;
+
+  // If filter yields nothing, show all (graceful fallback)
+  const displayRest = filteredRest.length > 0 ? filteredRest : (selectedContext ? restConcepts : restConcepts);
+
   return (
     <div className="space-y-8">
-      {concepts.length > 0 && (
-        <div className="space-y-3">
-          <p className="text-xs text-muted-foreground">Derived from your inspirations — tap a style to explore it.</p>
-          <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-3">
-            {concepts.map((node) => (
-              <ConceptCard
-                key={node.id}
-                node={node}
-                onClick={() => setSelectedConcept(node)}
-              />
-            ))}
+      {/* Occasions chip strip */}
+      {contexts.length > 0 && (
+        <div className="space-y-2">
+          <h3 className="text-[11px] font-medium text-muted-foreground uppercase tracking-wider">Occasions</h3>
+          <div className="relative">
+            <div className="flex gap-2 overflow-x-auto pb-1 scrollbar-none">
+              {/* "All" chip */}
+              <button
+                onClick={() => setSelectedContext(null)}
+                className={`shrink-0 flex items-center gap-1.5 px-3 py-1.5 border transition-colors text-xs ${
+                  selectedContext === null
+                    ? "bg-foreground text-background border-foreground"
+                    : "bg-secondary border-border/50 text-foreground hover:border-foreground/30"
+                }`}
+              >
+                All
+              </button>
+              {contexts.map((node) => (
+                <button
+                  key={node.id}
+                  onClick={() => setSelectedContext(selectedContext === node.name ? null : node.name)}
+                  className={`shrink-0 flex items-center gap-1.5 px-3 py-1.5 border transition-colors ${
+                    selectedContext === node.name
+                      ? "bg-foreground text-background border-foreground"
+                      : "bg-secondary border-border/50 text-foreground hover:border-foreground/30"
+                  }`}
+                >
+                  <span className="text-xs">{node.name}</span>
+                  <TrendIcon trend={node.trend} />
+                  <span className="text-[10px] opacity-60">{node.occurrenceCount}</span>
+                </button>
+              ))}
+            </div>
+            {/* right-edge fade */}
+            <div className="pointer-events-none absolute right-0 top-0 bottom-1 w-8 bg-gradient-to-l from-background to-transparent" />
           </div>
         </div>
       )}
 
-      {contexts.length > 0 && (
+      {/* Concepts editorial layout */}
+      {sortedConcepts.length > 0 && (
         <div className="space-y-3">
-          <h3 className="text-[11px] font-medium text-muted-foreground uppercase tracking-wider">Occasions</h3>
-          <div className="flex flex-wrap gap-2">
-            {contexts.map((node) => (
-              <div key={node.id} className="flex items-center gap-1.5 px-3 py-1.5 bg-secondary border border-border/50">
-                <span className="text-xs text-foreground">{node.name}</span>
-                <TrendIcon trend={node.trend} />
-                <span className="text-[10px] text-muted-foreground">{node.occurrenceCount}</span>
-              </div>
-            ))}
-          </div>
+          <p className="text-xs text-muted-foreground">Derived from your inspirations — tap a style to explore it.</p>
+
+          {/* Hero card — always shown, not affected by occasion filter */}
+          {heroConcept && (
+            <HeroConceptCard
+              node={heroConcept}
+              onClick={() => setSelectedConcept(heroConcept)}
+              proportion={heroConcept.occurrenceCount / totalSaves}
+            />
+          )}
+
+          {/* Editorial grid for the rest */}
+          {displayRest.length > 0 && (
+            <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-3">
+              {displayRest.map((node, index) => (
+                <ConceptCard
+                  key={node.id}
+                  node={node}
+                  onClick={() => setSelectedConcept(node)}
+                  proportion={node.occurrenceCount / totalSaves}
+                  animationDelay={(index + 1) * 40}
+                />
+              ))}
+            </div>
+          )}
+
+          {displayRest.length === 0 && selectedContext && restConcepts.length > 0 && (
+            <p className="text-xs text-muted-foreground text-center py-4">No other styles match this occasion.</p>
+          )}
         </div>
       )}
     </div>
