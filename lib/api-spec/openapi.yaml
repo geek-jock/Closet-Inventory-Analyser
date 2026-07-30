@@ -800,6 +800,112 @@ paths:
               schema:
                 $ref: "#/components/schemas/ErrorEnvelope"
 
+  /inspiration/import-failures:
+    get:
+      operationId: listImportFailures
+      tags: [inspiration]
+      summary: List all persisted board-import pin failures for the current user
+      responses:
+        "200":
+          description: List of failure records
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/ImportFailure"
+        "401":
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+
+  /inspiration/import-failures/retry-all:
+    post:
+      operationId: retryAllImportFailures
+      tags: [inspiration]
+      summary: Retry every persisted pin failure for the current user
+      responses:
+        "200":
+          description: Retry summary
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [attempted, succeeded, stillFailed]
+                properties:
+                  attempted:
+                    type: integer
+                  succeeded:
+                    type: integer
+                  stillFailed:
+                    type: integer
+        "401":
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+
+  /inspiration/import-failures/{id}/retry:
+    post:
+      operationId: retryImportFailure
+      tags: [inspiration]
+      summary: Retry a single persisted pin failure
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+      responses:
+        "200":
+          description: Success — pin was saved
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [success, referenceId]
+                properties:
+                  success:
+                    type: boolean
+                  referenceId:
+                    type: integer
+        "404":
+          description: Failure record not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "500":
+          description: Retry failed
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+
+  /inspiration/import-failures/{id}:
+    delete:
+      operationId: deleteImportFailure
+      tags: [inspiration]
+      summary: Dismiss (delete) a single persisted pin failure
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+      responses:
+        "204":
+          description: Dismissed
+        "401":
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+
   /inspiration/{id}:
     delete:
       operationId: deleteInspiration
@@ -1696,6 +1802,26 @@ components:
             image could be found. The UI should show a "couldn't load image"
             placeholder instead of a broken tile.
           default: false
+        createdAt:
+          type: string
+          format: date-time
+
+    ImportFailure:
+      type: object
+      required: [id, userId, imageUrl, boardUrl, createdAt]
+      properties:
+        id:
+          type: integer
+        userId:
+          type: string
+        imageUrl:
+          type: string
+        pinUrl:
+          type: ["string", "null"]
+        boardUrl:
+          type: string
+        failureReason:
+          type: ["string", "null"]
         createdAt:
           type: string
           format: date-time

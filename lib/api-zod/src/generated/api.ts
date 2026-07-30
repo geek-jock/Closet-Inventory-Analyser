@@ -1077,6 +1077,54 @@ export const RepairInspirationImagesResponse = zod.object({
 
 
 /**
+ * @summary List all persisted board-import pin failures for the current user
+ */
+export const ListImportFailuresResponseItem = zod.object({
+  "id": zod.number(),
+  "userId": zod.string(),
+  "imageUrl": zod.string(),
+  "pinUrl": zod.string().nullish(),
+  "boardUrl": zod.string(),
+  "failureReason": zod.string().nullish(),
+  "createdAt": zod.coerce.date()
+})
+export const ListImportFailuresResponse = zod.array(ListImportFailuresResponseItem)
+
+
+/**
+ * @summary Retry every persisted pin failure for the current user
+ */
+export const RetryAllImportFailuresResponse = zod.object({
+  "attempted": zod.number(),
+  "succeeded": zod.number(),
+  "stillFailed": zod.number()
+})
+
+
+/**
+ * @summary Retry a single persisted pin failure
+ */
+export const RetryImportFailureParams = zod.object({
+  "id": zod.coerce.number()
+})
+
+export const RetryImportFailureResponse = zod.object({
+  "success": zod.boolean(),
+  "referenceId": zod.number()
+})
+
+
+/**
+ * @summary Dismiss (delete) a single persisted pin failure
+ */
+export const DeleteImportFailureParams = zod.object({
+  "id": zod.coerce.number()
+})
+
+export const DeleteImportFailureResponse = zod.void()
+
+
+/**
  * @summary Delete an inspiration entry
  */
 export const DeleteInspirationParams = zod.object({

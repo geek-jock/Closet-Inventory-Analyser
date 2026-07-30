@@ -482,6 +482,18 @@ export interface InspirationReference {
   createdAt: string;
 }
 
+export interface ImportFailure {
+  id: number;
+  userId: string;
+  imageUrl: string;
+  /** @nullable */
+  pinUrl?: string | null;
+  boardUrl: string;
+  /** @nullable */
+  failureReason?: string | null;
+  createdAt: string;
+}
+
 export type StyleConceptNodeType = typeof StyleConceptNodeType[keyof typeof StyleConceptNodeType];
 
 
@@ -605,5 +617,16 @@ export type RepairInspirationImages200 = {
   cleared: number;
   repaired: number;
   flagged: number;
+};
+
+export type RetryAllImportFailures200 = {
+  attempted: number;
+  succeeded: number;
+  stillFailed: number;
+};
+
+export type RetryImportFailure200 = {
+  success: boolean;
+  referenceId: number;
 };
 

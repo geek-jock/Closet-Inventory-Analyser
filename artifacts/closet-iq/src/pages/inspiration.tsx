@@ -7,10 +7,16 @@ import {
   useGetStyleProfile,
   useDeleteInspiration,
   useRepairInspirationImages,
+  useListImportFailures,
+  useRetryImportFailure,
+  useRetryAllImportFailures,
+  useDeleteImportFailure,
+  getListImportFailuresQueryKey,
   PinterestAnalysisResult,
   InspirationReference,
   StyleConceptNode,
   UrlAnalysisResult,
+  ImportFailure,
 } from "@workspace/api-client-react";
 import {
   Upload,
@@ -711,6 +717,126 @@ function InspirationTile({
   );
 }
 
+// ── Failed imports section ────────────────────────────────────────────────────
+function FailedImportsSection() {
+  const qc = useQueryClient();
+  const { data: failures, isLoading } = useListImportFailures();
+  const retryOneMutation = useRetryImportFailure();
+  const retryAllMutation = useRetryAllImportFailures();
+  const dismissMutation = useDeleteImportFailure();
+
+  if (isLoading || !failures || failures.length === 0) return null;
+
+  const invalidate = () => {
+    qc.invalidateQueries({ queryKey: getListImportFailuresQueryKey() });
+    qc.invalidateQueries({ queryKey: getListInspirationsQueryKey() });
+  };
+
+  const handleRetryOne = async (failure: ImportFailure) => {
+    try {
+      await retryOneMutation.mutateAsync({ id: failure.id });
+      invalidate();
+    } catch { /* error shown via retrying state */ }
+  };
+
+  const handleDismiss = async (id: number) => {
+    await dismissMutation.mutateAsync({ id });
+    qc.invalidateQueries({ queryKey: getListImportFailuresQueryKey() });
+  };
+
+  const handleRetryAll = async () => {
+    await retryAllMutation.mutateAsync();
+    invalidate();
+  };
+
+  return (
+    <div className="space-y-3 border border-amber-200 bg-amber-50/50 p-4">
+      <div className="flex items-center justify-between">
+        <div className="flex items-center gap-2">
+          <AlertCircle className="w-4 h-4 text-amber-500 shrink-0" />
+          <p className="text-sm font-medium text-amber-800">
+            {failures.length} pin{failures.length !== 1 ? "s" : ""} failed to import
+          </p>
+        </div>
+        <Button
+          size="sm"
+          variant="outline"
+          className="text-xs h-7 border-amber-300 text-amber-700 hover:bg-amber-100 shrink-0"
+          disabled={retryAllMutation.isPending}
+          onClick={handleRetryAll}
+        >
+          {retryAllMutation.isPending ? "Retrying…" : `Retry all ${failures.length}`}
+        </Button>
+      </div>
+
+      <div className="space-y-2">
+        {failures.map((failure) => (
+          <div
+            key={failure.id}
+            className="flex items-center gap-3 bg-white border border-amber-100 px-3 py-2"
+          >
+            {/* Thumbnail */}
+            <div className="w-8 h-10 bg-secondary shrink-0 overflow-hidden border border-border/40">
+              <RetryImage
+                src={failure.imageUrl}
+                alt="Failed pin"
+                className="w-full h-full object-cover"
+              />
+            </div>
+
+            {/* Info */}
+            <div className="flex-1 min-w-0">
+              <p className="text-xs text-foreground truncate">
+                {failure.pinUrl
+                  ? failure.pinUrl.replace("https://www.pinterest.com/pin/", "Pin ")
+                  : "Pinterest pin"}
+              </p>
+              {failure.failureReason && (
+                <p className="text-[10px] text-muted-foreground truncate mt-0.5">
+                  {failure.failureReason}
+                </p>
+              )}
+            </div>
+
+            {/* Source link */}
+            {(failure.pinUrl ?? failure.boardUrl) && (
+              <a
+                href={failure.pinUrl ?? failure.boardUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="text-muted-foreground hover:text-foreground transition-colors shrink-0"
+                title="Open original"
+              >
+                <ExternalLink className="w-3.5 h-3.5" />
+              </a>
+            )}
+
+            {/* Retry */}
+            <Button
+              size="sm"
+              variant="ghost"
+              className="text-xs h-7 px-2 shrink-0 text-amber-700 hover:bg-amber-100"
+              disabled={retryOneMutation.isPending}
+              onClick={() => handleRetryOne(failure)}
+            >
+              Retry
+            </Button>
+
+            {/* Dismiss */}
+            <button
+              className="text-muted-foreground hover:text-foreground transition-colors shrink-0"
+              title="Dismiss"
+              onClick={() => handleDismiss(failure.id)}
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
 // ── Board import progress bar ────────────────────────────────────────────────
 interface BoardJobState {
   jobId: string;
@@ -1062,6 +1188,9 @@ export default function InspirationPage() {
           Supports: Pinterest pins & boards · Instagram posts · TikTok videos · Shopping links (ASOS, Zara, Net-a-Porter…)
         </p>
       </div>
+
+      {/* Failed import pins — persistent across sessions */}
+      <FailedImportsSection />
 
       {/* Board import progress */}
       {boardJob && (

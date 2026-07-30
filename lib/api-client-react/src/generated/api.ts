@@ -27,6 +27,7 @@ import type {
   ExtractedAttributes,
   GetRecentOutfitHistoryParams,
   HealthStatus,
+  ImportFailure,
   InspirationReference,
   ListSavedOutfitsParams,
   ListWardrobeItemsParams,
@@ -44,6 +45,8 @@ import type {
   ProcessImageResult,
   RecommendationHistory,
   RepairInspirationImages200,
+  RetryAllImportFailures200,
+  RetryImportFailure200,
   SavedOutfit,
   SavedOutfitInput,
   SavedOutfitUpdate,
@@ -2086,6 +2089,296 @@ export const useRepairInspirationImages = <TError = ErrorType<ErrorEnvelope>,
         TContext
       > => {
       return useMutation(getRepairInspirationImagesMutationOptions(options));
+    }
+
+export const getListImportFailuresUrl = () => {
+
+
+
+
+  return `/api/inspiration/import-failures`
+}
+
+/**
+ * @summary List all persisted board-import pin failures for the current user
+ */
+export const listImportFailures = async ( options?: RequestInit): Promise<ImportFailure[]> => {
+
+  return customFetch<ImportFailure[]>(getListImportFailuresUrl(),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getListImportFailuresQueryKey = () => {
+    return [
+    `/api/inspiration/import-failures`
+    ] as const;
+    }
+
+
+export const getListImportFailuresQueryOptions = <TData = Awaited<ReturnType<typeof listImportFailures>>, TError = ErrorType<ErrorEnvelope>>( options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof listImportFailures>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getListImportFailuresQueryKey();
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof listImportFailures>>> = ({ signal }) => listImportFailures({ signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof listImportFailures>>, TError, TData> & { queryKey: QueryKey }
+}
+
+export type ListImportFailuresQueryResult = NonNullable<Awaited<ReturnType<typeof listImportFailures>>>
+export type ListImportFailuresQueryError = ErrorType<ErrorEnvelope>
+
+
+/**
+ * @summary List all persisted board-import pin failures for the current user
+ */
+
+export function useListImportFailures<TData = Awaited<ReturnType<typeof listImportFailures>>, TError = ErrorType<ErrorEnvelope>>(
+  options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof listImportFailures>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+
+ ):  UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+
+  const queryOptions = getListImportFailuresQueryOptions(options)
+
+  const query = useQuery(queryOptions) as  UseQueryResult<TData, TError> & { queryKey: QueryKey };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+
+export const getRetryAllImportFailuresUrl = () => {
+
+
+
+
+  return `/api/inspiration/import-failures/retry-all`
+}
+
+/**
+ * @summary Retry every persisted pin failure for the current user
+ */
+export const retryAllImportFailures = async ( options?: RequestInit): Promise<RetryAllImportFailures200> => {
+
+  return customFetch<RetryAllImportFailures200>(getRetryAllImportFailuresUrl(),
+  {
+    ...options,
+    method: 'POST'
+
+
+  }
+);}
+
+
+
+
+
+export const getRetryAllImportFailuresMutationOptions = <TError = ErrorType<ErrorEnvelope>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof retryAllImportFailures>>, TError,void, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof retryAllImportFailures>>, TError,void, TContext> => {
+
+const mutationKey = ['retryAllImportFailures'];
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof retryAllImportFailures>>, void> = () => {
+
+
+          return  retryAllImportFailures(requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type RetryAllImportFailuresMutationResult = NonNullable<Awaited<ReturnType<typeof retryAllImportFailures>>>
+
+    export type RetryAllImportFailuresMutationError = ErrorType<ErrorEnvelope>
+
+    /**
+ * @summary Retry every persisted pin failure for the current user
+ */
+export const useRetryAllImportFailures = <TError = ErrorType<ErrorEnvelope>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof retryAllImportFailures>>, TError,void, TContext>, request?: SecondParameter<typeof customFetch>}
+ ): UseMutationResult<
+        Awaited<ReturnType<typeof retryAllImportFailures>>,
+        TError,
+        void,
+        TContext
+      > => {
+      return useMutation(getRetryAllImportFailuresMutationOptions(options));
+    }
+
+export const getRetryImportFailureUrl = (id: number,) => {
+
+
+
+
+  return `/api/inspiration/import-failures/${id}/retry`
+}
+
+/**
+ * @summary Retry a single persisted pin failure
+ */
+export const retryImportFailure = async (id: number, options?: RequestInit): Promise<RetryImportFailure200> => {
+
+  return customFetch<RetryImportFailure200>(getRetryImportFailureUrl(id),
+  {
+    ...options,
+    method: 'POST'
+
+
+  }
+);}
+
+
+
+
+
+export const getRetryImportFailureMutationOptions = <TError = ErrorType<ErrorEnvelope>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof retryImportFailure>>, TError,{id: number}, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof retryImportFailure>>, TError,{id: number}, TContext> => {
+
+const mutationKey = ['retryImportFailure'];
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof retryImportFailure>>, {id: number}> = (props) => {
+          const {id} = props ?? {};
+
+          return  retryImportFailure(id,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type RetryImportFailureMutationResult = NonNullable<Awaited<ReturnType<typeof retryImportFailure>>>
+
+    export type RetryImportFailureMutationError = ErrorType<ErrorEnvelope>
+
+    /**
+ * @summary Retry a single persisted pin failure
+ */
+export const useRetryImportFailure = <TError = ErrorType<ErrorEnvelope>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof retryImportFailure>>, TError,{id: number}, TContext>, request?: SecondParameter<typeof customFetch>}
+ ): UseMutationResult<
+        Awaited<ReturnType<typeof retryImportFailure>>,
+        TError,
+        {id: number},
+        TContext
+      > => {
+      return useMutation(getRetryImportFailureMutationOptions(options));
+    }
+
+export const getDeleteImportFailureUrl = (id: number,) => {
+
+
+
+
+  return `/api/inspiration/import-failures/${id}`
+}
+
+/**
+ * @summary Dismiss (delete) a single persisted pin failure
+ */
+export const deleteImportFailure = async (id: number, options?: RequestInit): Promise<void> => {
+
+  return customFetch<void>(getDeleteImportFailureUrl(id),
+  {
+    ...options,
+    method: 'DELETE'
+
+
+  }
+);}
+
+
+
+
+
+export const getDeleteImportFailureMutationOptions = <TError = ErrorType<ErrorEnvelope>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof deleteImportFailure>>, TError,{id: number}, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof deleteImportFailure>>, TError,{id: number}, TContext> => {
+
+const mutationKey = ['deleteImportFailure'];
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof deleteImportFailure>>, {id: number}> = (props) => {
+          const {id} = props ?? {};
+
+          return  deleteImportFailure(id,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type DeleteImportFailureMutationResult = NonNullable<Awaited<ReturnType<typeof deleteImportFailure>>>
+
+    export type DeleteImportFailureMutationError = ErrorType<ErrorEnvelope>
+
+    /**
+ * @summary Dismiss (delete) a single persisted pin failure
+ */
+export const useDeleteImportFailure = <TError = ErrorType<ErrorEnvelope>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof deleteImportFailure>>, TError,{id: number}, TContext>, request?: SecondParameter<typeof customFetch>}
+ ): UseMutationResult<
+        Awaited<ReturnType<typeof deleteImportFailure>>,
+        TError,
+        {id: number},
+        TContext
+      > => {
+      return useMutation(getDeleteImportFailureMutationOptions(options));
     }
 
 export const getDeleteInspirationUrl = (id: number,) => {

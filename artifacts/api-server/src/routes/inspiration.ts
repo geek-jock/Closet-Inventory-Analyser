@@ -6,12 +6,13 @@
  * DELETE /inspiration/:id        — delete an inspiration entry
  */
 import { Router, type IRouter } from "express";
-import { eq, and, desc, inArray } from "drizzle-orm";
+import { eq, and, desc, inArray, lt } from "drizzle-orm";
 import {
   db,
   pinterestReferencesTable,
   wardrobeItemsTable,
   styleConceptNodesTable,
+  boardImportFailuresTable,
 } from "@workspace/db";
 import { requireAuth, getUserId } from "../lib/auth";
 import { toPublicItem } from "../lib/wardrobePublic";
@@ -557,8 +558,25 @@ router.post("/inspiration/analyze-url", requireAuth, async (req, res): Promise<v
                     .returning();
                   await upsertGraphNodes(userId, ref.id, analysis.styleDescriptors, analysis.contexts);
                   job.saved++;
-                } catch {
-                  /* skip failed pin */
+                  // Clear any existing failure record for this image now that it succeeded
+                  await db
+                    .delete(boardImportFailuresTable)
+                    .where(
+                      and(
+                        eq(boardImportFailuresTable.userId, userId),
+                        eq(boardImportFailuresTable.imageUrl, imageUrl),
+                      ),
+                    )
+                    .catch(() => {/* non-critical */});
+                } catch (err) {
+                  // Persist the failure so the user can review and retry later
+                  const reason =
+                    err instanceof Error ? err.message.slice(0, 200) : "analysis_failed";
+                  await db
+                    .insert(boardImportFailuresTable)
+                    .values({ userId, imageUrl, pinUrl: pinUrl ?? null, boardUrl: url, failureReason: reason })
+                    .onConflictDoNothing()
+                    .catch(() => {/* non-critical */});
                 } finally {
                   job.processed++;
                 }
@@ -566,10 +584,15 @@ router.post("/inspiration/analyze-url", requireAuth, async (req, res): Promise<v
             );
           }
           job.status = "done";
-          // After all pins are saved, repair any that ended up with bad images
-          repairInspirationImages(userId).catch((err) =>
-            console.error("post-board repair error:", err),
-          );
+          // Remove duplicates created by re-importing the same board, then repair broken images
+          deduplicateInspirations(userId)
+            .then(() => repairInspirationImages(userId))
+            .catch((err) => console.error("post-board dedup/repair error:", err));
+          // Prune failure records older than 30 days for this user
+          const cutoff = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000);
+          db.delete(boardImportFailuresTable)
+            .where(and(eq(boardImportFailuresTable.userId, userId), lt(boardImportFailuresTable.createdAt, cutoff)))
+            .catch(() => {/* non-critical */});
         } catch {
           job.status = "failed";
         } finally {
@@ -803,6 +826,135 @@ router.post("/inspiration/repair-images", requireAuth, async (req, res): Promise
     console.error("repair-images error:", err);
     res.status(500).json({ error: "Repair failed. Please try again." });
   }
+});
+
+// ── GET /inspiration/import-failures ─────────────────────────────────────────
+router.get("/inspiration/import-failures", requireAuth, async (req, res): Promise<void> => {
+  const userId = getUserId(req);
+  const failures = await db
+    .select()
+    .from(boardImportFailuresTable)
+    .where(eq(boardImportFailuresTable.userId, userId))
+    .orderBy(desc(boardImportFailuresTable.createdAt));
+  res.json(failures);
+});
+
+// ── POST /inspiration/import-failures/:id/retry ───────────────────────────────
+router.post("/inspiration/import-failures/:id/retry", requireAuth, async (req, res): Promise<void> => {
+  const userId = getUserId(req);
+  const id = parseInt(req.params.id as string, 10);
+  if (isNaN(id)) { res.status(400).json({ error: "Invalid id" }); return; }
+
+  const [failure] = await db
+    .select()
+    .from(boardImportFailuresTable)
+    .where(and(eq(boardImportFailuresTable.id, id), eq(boardImportFailuresTable.userId, userId)));
+
+  if (!failure) { res.status(404).json({ error: "Failure record not found" }); return; }
+
+  try {
+    const wardrobeItems = await db
+      .select()
+      .from(wardrobeItemsTable)
+      .where(eq(wardrobeItemsTable.userId, userId));
+
+    const analysis = await analyzeOutfitImage(failure.imageUrl, wardrobeItems);
+    const [ref] = await db
+      .insert(pinterestReferencesTable)
+      .values({
+        userId,
+        imageUrl: failure.imageUrl,
+        styleDescriptors: analysis.styleDescriptors,
+        recreatedItems: analysis.recreatedItems,
+        missingPieces: analysis.missingPieces,
+        analysisExplanation: analysis.explanation,
+        sourceUrl: failure.pinUrl ?? failure.boardUrl,
+        sourceType: "pinterest_pin",
+      })
+      .returning();
+    await upsertGraphNodes(userId, ref.id, analysis.styleDescriptors, analysis.contexts);
+
+    // Remove the failure record on success
+    await db
+      .delete(boardImportFailuresTable)
+      .where(and(eq(boardImportFailuresTable.id, id), eq(boardImportFailuresTable.userId, userId)));
+
+    res.json({ success: true, referenceId: ref.id });
+  } catch (err) {
+    // Update the failure reason with the latest error
+    const reason = err instanceof Error ? err.message.slice(0, 200) : "analysis_failed";
+    await db
+      .update(boardImportFailuresTable)
+      .set({ failureReason: reason })
+      .where(and(eq(boardImportFailuresTable.id, id), eq(boardImportFailuresTable.userId, userId)));
+    res.status(500).json({ error: "Retry failed. Please try again." });
+  }
+});
+
+// ── POST /inspiration/import-failures/retry-all ───────────────────────────────
+router.post("/inspiration/import-failures/retry-all", requireAuth, async (req, res): Promise<void> => {
+  const userId = getUserId(req);
+  const failures = await db
+    .select()
+    .from(boardImportFailuresTable)
+    .where(eq(boardImportFailuresTable.userId, userId));
+
+  if (failures.length === 0) { res.json({ attempted: 0, succeeded: 0, stillFailed: 0 }); return; }
+
+  const wardrobeItems = await db
+    .select()
+    .from(wardrobeItemsTable)
+    .where(eq(wardrobeItemsTable.userId, userId));
+
+  let succeeded = 0;
+  let stillFailed = 0;
+
+  await Promise.allSettled(
+    failures.map(async (failure) => {
+      try {
+        const analysis = await analyzeOutfitImage(failure.imageUrl, wardrobeItems);
+        const [ref] = await db
+          .insert(pinterestReferencesTable)
+          .values({
+            userId,
+            imageUrl: failure.imageUrl,
+            styleDescriptors: analysis.styleDescriptors,
+            recreatedItems: analysis.recreatedItems,
+            missingPieces: analysis.missingPieces,
+            analysisExplanation: analysis.explanation,
+            sourceUrl: failure.pinUrl ?? failure.boardUrl,
+            sourceType: "pinterest_pin",
+          })
+          .returning();
+        await upsertGraphNodes(userId, ref.id, analysis.styleDescriptors, analysis.contexts);
+        await db
+          .delete(boardImportFailuresTable)
+          .where(and(eq(boardImportFailuresTable.id, failure.id), eq(boardImportFailuresTable.userId, userId)));
+        succeeded++;
+      } catch (err) {
+        const reason = err instanceof Error ? err.message.slice(0, 200) : "analysis_failed";
+        await db
+          .update(boardImportFailuresTable)
+          .set({ failureReason: reason })
+          .where(and(eq(boardImportFailuresTable.id, failure.id), eq(boardImportFailuresTable.userId, userId)));
+        stillFailed++;
+      }
+    }),
+  );
+
+  res.json({ attempted: failures.length, succeeded, stillFailed });
+});
+
+// ── DELETE /inspiration/import-failures/:id ───────────────────────────────────
+router.delete("/inspiration/import-failures/:id", requireAuth, async (req, res): Promise<void> => {
+  const userId = getUserId(req);
+  const id = parseInt(req.params.id as string, 10);
+  if (isNaN(id)) { res.status(400).json({ error: "Invalid id" }); return; }
+
+  await db
+    .delete(boardImportFailuresTable)
+    .where(and(eq(boardImportFailuresTable.id, id), eq(boardImportFailuresTable.userId, userId)));
+  res.sendStatus(204);
 });
 
 // ── POST /inspiration/deduplicate ────────────────────────────────────────────
