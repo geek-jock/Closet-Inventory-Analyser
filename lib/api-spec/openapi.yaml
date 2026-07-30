@@ -906,6 +906,66 @@ paths:
               schema:
                 $ref: "#/components/schemas/ErrorEnvelope"
 
+  /inspiration/piece-category-overrides:
+    get:
+      operationId: listPieceCategoryOverrides
+      tags: [inspiration]
+      summary: List all piece category overrides for the current user
+      responses:
+        "200":
+          description: List of overrides
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/PieceCategoryOverride"
+        "401":
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+
+  /inspiration/piece-category:
+    patch:
+      operationId: setPieceCategoryOverride
+      tags: [inspiration]
+      summary: Set or update the category override for a piece label
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [label, category]
+              properties:
+                label:
+                  type: string
+                  description: The piece label (case-insensitive, stored lowercase-trimmed)
+                category:
+                  type: string
+                  description: The target category
+      responses:
+        "200":
+          description: Created or updated override
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PieceCategoryOverride"
+        "400":
+          description: Invalid input
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "401":
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+
   /inspiration/generate-piece-concept:
     post:
       operationId: generatePieceConcept
@@ -1919,6 +1979,19 @@ components:
         createdAt:
           type: string
           format: date-time
+
+    PieceCategoryOverride:
+      type: object
+      required: [id, pieceLabel, category]
+      properties:
+        id:
+          type: integer
+        pieceLabel:
+          type: string
+          description: Lowercase-trimmed piece label
+        category:
+          type: string
+          description: The manually assigned category
 
     ImportFailure:
       type: object

@@ -482,6 +482,14 @@ export interface InspirationReference {
   createdAt: string;
 }
 
+export interface PieceCategoryOverride {
+  id: number;
+  /** Lowercase-trimmed piece label */
+  pieceLabel: string;
+  /** The manually assigned category */
+  category: string;
+}
+
 export interface ImportFailure {
   id: number;
   userId: string;
@@ -630,6 +638,13 @@ export type RetryImportFailure200 = {
   referenceId: number;
 };
 
+export type SetPieceCategoryOverrideBody = {
+  /** The piece label (case-insensitive, stored lowercase-trimmed) */
+  label: string;
+  /** The target category */
+  category: string;
+};
+
 export type GeneratePieceConceptBody = {
   /** Source image URL — used to derive the cache key (not passed to AI) */
   imageUrl: string;
@@ -657,5 +672,4 @@ export type CropPiece200 = {
   /** Base64 JPEG data URL — use directly as <img src> with no extra round-trip */
   dataUrl: string;
 };
-
 

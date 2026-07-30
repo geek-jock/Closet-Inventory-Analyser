@@ -1125,6 +1125,56 @@ export const DeleteImportFailureResponse = zod.void()
 
 
 /**
+ * @summary List all piece category overrides for the current user
+ */
+export const ListPieceCategoryOverridesResponseItem = zod.object({
+  "id": zod.number(),
+  "pieceLabel": zod.string().describe('Lowercase-trimmed piece label'),
+  "category": zod.string().describe('The manually assigned category')
+})
+export const ListPieceCategoryOverridesResponse = zod.array(ListPieceCategoryOverridesResponseItem)
+
+
+/**
+ * @summary Set or update the category override for a piece label
+ */
+export const SetPieceCategoryOverrideBody = zod.object({
+  "label": zod.string().describe('The piece label (case-insensitive, stored lowercase-trimmed)'),
+  "category": zod.string().describe('The target category')
+})
+
+export const SetPieceCategoryOverrideResponse = zod.object({
+  "id": zod.number(),
+  "pieceLabel": zod.string().describe('Lowercase-trimmed piece label'),
+  "category": zod.string().describe('The manually assigned category')
+})
+
+
+/**
+ * @summary Generate a product-shot image from the piece label alone, replacing any bad cached extraction
+ */
+export const GeneratePieceConceptBody = zod.object({
+  "imageUrl": zod.string().describe('Source image URL — used to derive the cache key (not passed to AI)'),
+  "pieceLabel": zod.string().describe('Text label used as the generation prompt')
+})
+
+export const GeneratePieceConceptResponse = zod.object({
+  "dataUrl": zod.string()
+})
+
+
+/**
+ * @summary Delete the cached crop result for a piece so the next request re-extracts fresh
+ */
+export const ResetCropPieceBody = zod.object({
+  "imageUrl": zod.string(),
+  "pieceLabel": zod.string()
+})
+
+export const ResetCropPieceResponse = zod.void()
+
+
+/**
  * @summary Use AI to crop a single piece out of an outfit photo and cache the result
  */
 export const CropPieceBody = zod.object({

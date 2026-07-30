@@ -8,3 +8,4 @@ export * from "./userPreferences";
 export * from "./styleConceptNodes";
 export * from "./boardImportFailures";
 export * from "./pieceCropCache";
+export * from "./pieceCategoryOverrides";

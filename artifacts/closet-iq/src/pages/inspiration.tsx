@@ -1,4 +1,4 @@
-import { useState, useRef, useEffect, useCallback } from "react";
+import { useState, useRef, useEffect, useCallback, useMemo } from "react";
 import { createPortal } from "react-dom";
 import {
   useListInspirations,
@@ -12,6 +12,9 @@ import {
   useRetryAllImportFailures,
   useDeleteImportFailure,
   getListImportFailuresQueryKey,
+  useListPieceCategoryOverrides,
+  useSetPieceCategoryOverride,
+  getListPieceCategoryOverridesQueryKey,
   PinterestAnalysisResult,
   InspirationReference,
   StyleConceptNode,
@@ -34,6 +37,8 @@ import {
   ArrowLeft,
   Plus,
   RotateCcw,
+  ChevronDown,
+  PencilLine,
 } from "lucide-react";
 import { useUpload } from "@/hooks/use-upload";
 import { Button } from "@/components/ui/button";
@@ -1655,9 +1660,30 @@ function PiecesTab({
   isLoading: boolean;
   onViewOutfit: (id: number) => void;
 }) {
+  const qc = useQueryClient();
   const [selected, setSelected] = useState<PieceEntry | null>(null);
   const [rejectedLabels, setRejectedLabels] = useState<Set<string>>(loadRejected);
   const [showRejected, setShowRejected] = useState(false);
+
+  // Piece category overrides (persisted per user+label)
+  const overridesQuery = useListPieceCategoryOverrides();
+  const setCategoryMutation = useSetPieceCategoryOverride();
+
+  const overridesMap = useMemo(() => {
+    const m = new Map<string, PieceCategory>();
+    for (const o of overridesQuery.data ?? []) {
+      m.set(o.pieceLabel, o.category as PieceCategory);
+    }
+    return m;
+  }, [overridesQuery.data]);
+
+  const handleCategoryChange = (label: string, newCat: PieceCategory) => {
+    const normalised = label.toLowerCase().trim();
+    setCategoryMutation.mutate(
+      { data: { label: normalised, category: newCat } },
+      { onSuccess: () => qc.invalidateQueries({ queryKey: getListPieceCategoryOverridesQueryKey() }) },
+    );
+  };
 
   const rejectPiece = (label: string) => {
     setRejectedLabels((prev) => {
@@ -1785,10 +1811,11 @@ function PiecesTab({
     : allPieces.filter((p) => !rejectedLabels.has(p.label.toLowerCase().trim()));
   const hiddenCount = allPieces.length - filteredPieces.filter((p) => !rejectedLabels.has(p.label.toLowerCase().trim())).length;
 
-  // Cluster filtered set by category
+  // Cluster filtered set by category — prefer DB override over auto-detection
   const byCategory = new Map<PieceCategory, PieceEntry[]>();
   for (const p of filteredPieces) {
-    const cat = detectPieceCategory(p.label);
+    const override = overridesMap.get(p.label.toLowerCase().trim());
+    const cat = override ?? detectPieceCategory(p.label);
     if (!byCategory.has(cat)) byCategory.set(cat, []);
     byCategory.get(cat)!.push(p);
   }
@@ -1832,7 +1859,10 @@ function PiecesTab({
                   <PieceTile
                     key={i}
                     piece={piece}
+                    currentCategory={cat}
+                    isOverridden={overridesMap.has(piece.label.toLowerCase().trim())}
                     isRejected={rejectedLabels.has(piece.label.toLowerCase().trim())}
+                    onCategoryChange={(newCat) => handleCategoryChange(piece.label, newCat)}
                     onReject={() => rejectPiece(piece.label)}
                     onRestore={() => restorePiece(piece.label)}
                     onClick={() => setSelected(piece)}
@@ -1872,7 +1902,7 @@ interface PieceEntry {
   sourceCount: number;
 }
 
-type PieceCategory = "Tops" | "Bottoms" | "Dresses" | "Footwear" | "Bags" | "Accessories" | "Other";
+type PieceCategory = "Tops" | "Bottoms" | "Dresses" | "Outerwear" | "Footwear" | "Bags" | "Accessories" | "Gym" | "Swimwear" | "Other";
 
 function SavesTab({
   inspirations,
@@ -1957,19 +1987,39 @@ function detectPieceCategory(label: string): PieceCategory {
 
 function PieceTile({
   piece,
+  currentCategory,
+  isOverridden,
   isRejected,
+  onCategoryChange,
   onReject,
   onRestore,
   onClick,
 }: {
   piece: PieceEntry;
+  currentCategory: PieceCategory;
+  isOverridden: boolean;
   isRejected: boolean;
+  onCategoryChange: (cat: PieceCategory) => void;
   onReject: () => void;
   onRestore: () => void;
   onClick: () => void;
 }) {
   const qc = useQueryClient();
   const [regenerating, setRegenerating] = useState(false);
+  const [dropdownOpen, setDropdownOpen] = useState(false);
+  const dropdownRef = useRef<HTMLDivElement>(null);
+
+  // Close dropdown when clicking outside
+  useEffect(() => {
+    if (!dropdownOpen) return;
+    const handler = (e: MouseEvent) => {
+      if (dropdownRef.current && !dropdownRef.current.contains(e.target as Node)) {
+        setDropdownOpen(false);
+      }
+    };
+    document.addEventListener("mousedown", handler);
+    return () => document.removeEventListener("mousedown", handler);
+  }, [dropdownOpen]);
 
   // Wardrobe items use their stored image directly; all others go through AI extraction
   const cleanImage = piece.inWardrobe && piece.wardrobeImageUrl ? piece.wardrobeImageUrl : null;
@@ -2007,6 +2057,7 @@ function PieceTile({
 
   return (
     <div className={`group relative bg-white ${isRejected ? "opacity-40" : ""}`}>
+      {/* Image area — clickable button */}
       <button
         onClick={onClick}
         className="w-full text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-foreground"
@@ -2069,14 +2120,53 @@ function PieceTile({
             </button>
           )}
         </div>
-
-        {/* Label */}
-        <div className="px-2 pt-2 pb-2.5">
-          <p className="text-[11px] font-medium text-foreground capitalize leading-snug line-clamp-2 tracking-wide">
-            {piece.label}
-          </p>
-        </div>
       </button>
+
+      {/* Label + category badge — outside image button so dropdown doesn't nest inside <button> */}
+      <div className="px-2 pt-2 pb-2.5 cursor-pointer" onClick={onClick}>
+        <p className="text-[11px] font-medium text-foreground capitalize leading-snug line-clamp-2 tracking-wide">
+          {piece.label}
+        </p>
+
+        {/* Category badge with inline dropdown */}
+        <div
+          ref={dropdownRef}
+          className="relative mt-1"
+          onClick={(e) => e.stopPropagation()}
+        >
+          <button
+            onClick={() => setDropdownOpen((v) => !v)}
+            className="flex items-center gap-0.5 text-[9px] uppercase tracking-widest text-muted-foreground/60 hover:text-muted-foreground transition-colors"
+            aria-label="Change category"
+            title="Change category"
+          >
+            <span>{currentCategory}</span>
+            {isOverridden && <PencilLine className="w-2 h-2 ml-0.5 text-foreground/40" />}
+            <ChevronDown className="w-2.5 h-2.5 ml-0.5" />
+          </button>
+
+          {dropdownOpen && (
+            <div className="absolute bottom-full left-0 z-50 bg-white border border-border shadow-lg py-1 min-w-[140px]">
+              {PIECE_CATEGORY_ORDER.map((cat) => (
+                <button
+                  key={cat}
+                  className={`w-full text-left px-3 py-1.5 text-[10px] uppercase tracking-wide transition-colors hover:bg-muted/50 ${
+                    cat === currentCategory
+                      ? "font-semibold text-foreground"
+                      : "text-muted-foreground"
+                  }`}
+                  onClick={() => {
+                    onCategoryChange(cat);
+                    setDropdownOpen(false);
+                  }}
+                >
+                  {cat}
+                </button>
+              ))}
+            </div>
+          )}
+        </div>
+      </div>
 
       {/* Reject / restore button — appears on hover, top-right corner */}
       {isRejected ? (
@@ -2103,5 +2193,5 @@ function PieceTile({
 }
 
 const PIECE_CATEGORY_ORDER: PieceCategory[] = [
-  "Tops", "Bottoms", "Dresses", "Footwear", "Bags", "Accessories", "Other",
+  "Tops", "Bottoms", "Dresses", "Outerwear", "Footwear", "Bags", "Accessories", "Gym", "Swimwear", "Other",
 ];

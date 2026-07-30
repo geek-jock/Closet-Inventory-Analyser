@@ -16,6 +16,7 @@ import {
   styleConceptNodesTable,
   boardImportFailuresTable,
   pieceCropCacheTable,
+  pieceCategoryOverridesTable,
 } from "@workspace/db";
 import { requireAuth, getUserId } from "../lib/auth";
 import { toPublicItem } from "../lib/wardrobePublic";
@@ -1033,6 +1034,44 @@ router.get("/inspiration", requireAuth, async (req, res): Promise<void> => {
   }));
 
   res.json(populated);
+});
+
+// ── GET /inspiration/piece-category-overrides ────────────────────────────────
+router.get("/inspiration/piece-category-overrides", requireAuth, async (req, res): Promise<void> => {
+  const userId = getUserId(req);
+  const overrides = await db
+    .select({
+      id: pieceCategoryOverridesTable.id,
+      pieceLabel: pieceCategoryOverridesTable.pieceLabel,
+      category: pieceCategoryOverridesTable.category,
+    })
+    .from(pieceCategoryOverridesTable)
+    .where(eq(pieceCategoryOverridesTable.userId, userId));
+  res.json(overrides);
+});
+
+// ── PATCH /inspiration/piece-category ────────────────────────────────────────
+router.patch("/inspiration/piece-category", requireAuth, async (req, res): Promise<void> => {
+  const userId = getUserId(req);
+  const { label, category } = req.body as { label?: string; category?: string };
+  if (!label || !category) {
+    res.status(400).json({ error: "label and category are required" });
+    return;
+  }
+  const normalised = label.toLowerCase().trim();
+  const [result] = await db
+    .insert(pieceCategoryOverridesTable)
+    .values({ userId, pieceLabel: normalised, category })
+    .onConflictDoUpdate({
+      target: [pieceCategoryOverridesTable.userId, pieceCategoryOverridesTable.pieceLabel],
+      set: { category },
+    })
+    .returning({
+      id: pieceCategoryOverridesTable.id,
+      pieceLabel: pieceCategoryOverridesTable.pieceLabel,
+      category: pieceCategoryOverridesTable.category,
+    });
+  res.json(result);
 });
 
 // ── DELETE /inspiration/:id ───────────────────────────────────────────────────

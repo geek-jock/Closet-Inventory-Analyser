@@ -25,11 +25,10 @@ import type {
   ConfirmUploadResponse,
   CropPiece200,
   CropPieceBody,
-  GeneratePieceConcept200,
-  GeneratePieceConceptBody,
-  ResetCropPieceBody,
   ErrorEnvelope,
   ExtractedAttributes,
+  GeneratePieceConcept200,
+  GeneratePieceConceptBody,
   GetRecentOutfitHistoryParams,
   HealthStatus,
   ImportFailure,
@@ -43,6 +42,7 @@ import type {
   OutfitRefinementInput,
   OutfitSuggestion,
   OutfitSuggestionsResult,
+  PieceCategoryOverride,
   PinterestAnalysisInput,
   PinterestAnalysisResult,
   PinterestReference,
@@ -50,11 +50,13 @@ import type {
   ProcessImageResult,
   RecommendationHistory,
   RepairInspirationImages200,
+  ResetCropPieceBody,
   RetryAllImportFailures200,
   RetryImportFailure200,
   SavedOutfit,
   SavedOutfitInput,
   SavedOutfitUpdate,
+  SetPieceCategoryOverrideBody,
   StyleProfile,
   UploadUrlRequest,
   UploadUrlResponse,
@@ -2386,41 +2388,295 @@ export const useDeleteImportFailure = <TError = ErrorType<ErrorEnvelope>,
       return useMutation(getDeleteImportFailureMutationOptions(options));
     }
 
-export const getGeneratePieceConceptUrl = () => `/api/inspiration/generate-piece-concept`;
+export const getListPieceCategoryOverridesUrl = () => {
+
+
+
+
+  return `/api/inspiration/piece-category-overrides`
+}
+
+/**
+ * @summary List all piece category overrides for the current user
+ */
+export const listPieceCategoryOverrides = async ( options?: RequestInit): Promise<PieceCategoryOverride[]> => {
+
+  return customFetch<PieceCategoryOverride[]>(getListPieceCategoryOverridesUrl(),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getListPieceCategoryOverridesQueryKey = () => {
+    return [
+    `/api/inspiration/piece-category-overrides`
+    ] as const;
+    }
+
+
+export const getListPieceCategoryOverridesQueryOptions = <TData = Awaited<ReturnType<typeof listPieceCategoryOverrides>>, TError = ErrorType<ErrorEnvelope>>( options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof listPieceCategoryOverrides>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getListPieceCategoryOverridesQueryKey();
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof listPieceCategoryOverrides>>> = ({ signal }) => listPieceCategoryOverrides({ signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof listPieceCategoryOverrides>>, TError, TData> & { queryKey: QueryKey }
+}
+
+export type ListPieceCategoryOverridesQueryResult = NonNullable<Awaited<ReturnType<typeof listPieceCategoryOverrides>>>
+export type ListPieceCategoryOverridesQueryError = ErrorType<ErrorEnvelope>
+
+
+/**
+ * @summary List all piece category overrides for the current user
+ */
+
+export function useListPieceCategoryOverrides<TData = Awaited<ReturnType<typeof listPieceCategoryOverrides>>, TError = ErrorType<ErrorEnvelope>>(
+  options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof listPieceCategoryOverrides>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+
+ ):  UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+
+  const queryOptions = getListPieceCategoryOverridesQueryOptions(options)
+
+  const query = useQuery(queryOptions) as  UseQueryResult<TData, TError> & { queryKey: QueryKey };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+
+export const getSetPieceCategoryOverrideUrl = () => {
+
+
+
+
+  return `/api/inspiration/piece-category`
+}
+
+/**
+ * @summary Set or update the category override for a piece label
+ */
+export const setPieceCategoryOverride = async (setPieceCategoryOverrideBody: SetPieceCategoryOverrideBody, options?: RequestInit): Promise<PieceCategoryOverride> => {
+
+  return customFetch<PieceCategoryOverride>(getSetPieceCategoryOverrideUrl(),
+  {
+    ...options,
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json', ...options?.headers },
+    body: JSON.stringify(setPieceCategoryOverrideBody)
+  }
+);}
+
+
+
+
+
+export const getSetPieceCategoryOverrideMutationOptions = <TError = ErrorType<ErrorEnvelope>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof setPieceCategoryOverride>>, TError,{data: BodyType<SetPieceCategoryOverrideBody>}, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof setPieceCategoryOverride>>, TError,{data: BodyType<SetPieceCategoryOverrideBody>}, TContext> => {
+
+const mutationKey = ['setPieceCategoryOverride'];
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof setPieceCategoryOverride>>, {data: BodyType<SetPieceCategoryOverrideBody>}> = (props) => {
+          const {data} = props ?? {};
+
+          return  setPieceCategoryOverride(data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type SetPieceCategoryOverrideMutationResult = NonNullable<Awaited<ReturnType<typeof setPieceCategoryOverride>>>
+    export type SetPieceCategoryOverrideMutationBody = BodyType<SetPieceCategoryOverrideBody>
+    export type SetPieceCategoryOverrideMutationError = ErrorType<ErrorEnvelope>
+
+    /**
+ * @summary Set or update the category override for a piece label
+ */
+export const useSetPieceCategoryOverride = <TError = ErrorType<ErrorEnvelope>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof setPieceCategoryOverride>>, TError,{data: BodyType<SetPieceCategoryOverrideBody>}, TContext>, request?: SecondParameter<typeof customFetch>}
+ ): UseMutationResult<
+        Awaited<ReturnType<typeof setPieceCategoryOverride>>,
+        TError,
+        {data: BodyType<SetPieceCategoryOverrideBody>},
+        TContext
+      > => {
+      return useMutation(getSetPieceCategoryOverrideMutationOptions(options));
+    }
+
+export const getGeneratePieceConceptUrl = () => {
+
+
+
+
+  return `/api/inspiration/generate-piece-concept`
+}
 
 /**
  * @summary Generate a product-shot image from the piece label alone, replacing any bad cached extraction
  */
 export const generatePieceConcept = async (generatePieceConceptBody: GeneratePieceConceptBody, options?: RequestInit): Promise<GeneratePieceConcept200> => {
-  return customFetch<GeneratePieceConcept200>(getGeneratePieceConceptUrl(), {
+
+  return customFetch<GeneratePieceConcept200>(getGeneratePieceConceptUrl(),
+  {
     ...options,
     method: 'POST',
     headers: { 'Content-Type': 'application/json', ...options?.headers },
-    body: JSON.stringify(generatePieceConceptBody),
-  });
-};
+    body: JSON.stringify(generatePieceConceptBody)
+  }
+);}
 
-export type GeneratePieceConceptMutationResult = NonNullable<Awaited<ReturnType<typeof generatePieceConcept>>>;
-export type GeneratePieceConceptMutationBody = BodyType<GeneratePieceConceptBody>;
-export type GeneratePieceConceptMutationError = ErrorType<ErrorEnvelope>;
 
-export const getResetCropPieceUrl = () => `/api/inspiration/reset-crop-piece`;
+
+
+
+export const getGeneratePieceConceptMutationOptions = <TError = ErrorType<ErrorEnvelope>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof generatePieceConcept>>, TError,{data: BodyType<GeneratePieceConceptBody>}, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof generatePieceConcept>>, TError,{data: BodyType<GeneratePieceConceptBody>}, TContext> => {
+
+const mutationKey = ['generatePieceConcept'];
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof generatePieceConcept>>, {data: BodyType<GeneratePieceConceptBody>}> = (props) => {
+          const {data} = props ?? {};
+
+          return  generatePieceConcept(data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type GeneratePieceConceptMutationResult = NonNullable<Awaited<ReturnType<typeof generatePieceConcept>>>
+    export type GeneratePieceConceptMutationBody = BodyType<GeneratePieceConceptBody>
+    export type GeneratePieceConceptMutationError = ErrorType<ErrorEnvelope>
+
+    /**
+ * @summary Generate a product-shot image from the piece label alone, replacing any bad cached extraction
+ */
+export const useGeneratePieceConcept = <TError = ErrorType<ErrorEnvelope>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof generatePieceConcept>>, TError,{data: BodyType<GeneratePieceConceptBody>}, TContext>, request?: SecondParameter<typeof customFetch>}
+ ): UseMutationResult<
+        Awaited<ReturnType<typeof generatePieceConcept>>,
+        TError,
+        {data: BodyType<GeneratePieceConceptBody>},
+        TContext
+      > => {
+      return useMutation(getGeneratePieceConceptMutationOptions(options));
+    }
+
+export const getResetCropPieceUrl = () => {
+
+
+
+
+  return `/api/inspiration/reset-crop-piece`
+}
 
 /**
  * @summary Delete the cached crop result for a piece so the next request re-extracts fresh
  */
 export const resetCropPiece = async (resetCropPieceBody: ResetCropPieceBody, options?: RequestInit): Promise<void> => {
-  await customFetch<void>(getResetCropPieceUrl(), {
+
+  return customFetch<void>(getResetCropPieceUrl(),
+  {
     ...options,
     method: 'POST',
     headers: { 'Content-Type': 'application/json', ...options?.headers },
-    body: JSON.stringify(resetCropPieceBody),
-  });
-};
+    body: JSON.stringify(resetCropPieceBody)
+  }
+);}
 
-export type ResetCropPieceMutationResult = void;
-export type ResetCropPieceMutationBody = BodyType<ResetCropPieceBody>;
-export type ResetCropPieceMutationError = ErrorType<ErrorEnvelope>;
+
+
+
+
+export const getResetCropPieceMutationOptions = <TError = ErrorType<ErrorEnvelope>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof resetCropPiece>>, TError,{data: BodyType<ResetCropPieceBody>}, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof resetCropPiece>>, TError,{data: BodyType<ResetCropPieceBody>}, TContext> => {
+
+const mutationKey = ['resetCropPiece'];
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof resetCropPiece>>, {data: BodyType<ResetCropPieceBody>}> = (props) => {
+          const {data} = props ?? {};
+
+          return  resetCropPiece(data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type ResetCropPieceMutationResult = NonNullable<Awaited<ReturnType<typeof resetCropPiece>>>
+    export type ResetCropPieceMutationBody = BodyType<ResetCropPieceBody>
+    export type ResetCropPieceMutationError = ErrorType<ErrorEnvelope>
+
+    /**
+ * @summary Delete the cached crop result for a piece so the next request re-extracts fresh
+ */
+export const useResetCropPiece = <TError = ErrorType<ErrorEnvelope>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof resetCropPiece>>, TError,{data: BodyType<ResetCropPieceBody>}, TContext>, request?: SecondParameter<typeof customFetch>}
+ ): UseMutationResult<
+        Awaited<ReturnType<typeof resetCropPiece>>,
+        TError,
+        {data: BodyType<ResetCropPieceBody>},
+        TContext
+      > => {
+      return useMutation(getResetCropPieceMutationOptions(options));
+    }
 
 export const getCropPieceUrl = () => {
 
