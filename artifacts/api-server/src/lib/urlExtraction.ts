@@ -384,6 +384,129 @@ export interface PinterestPinData {
   pinUrl: string | null;
 }
 
+// ── Pinterest internal API (full board pagination) ────────────────────────────
+
+/**
+ * Fetch a Pinterest board page and extract the numeric board_id + pin_count
+ * embedded in the `__PWS_INITIAL_DATA__` or `__PWS_DATA__` script tag.
+ * Returns null when the board is private or the page structure is unrecognised.
+ */
+async function extractPinterestBoardMeta(
+  boardUrl: string,
+): Promise<{ boardId: string; pinCount: number } | null> {
+  if (!isSafeExternalUrl(boardUrl)) return null;
+  try {
+    const res = await safeFetch(boardUrl, {
+      headers: { ...FETCH_HEADERS, Accept: "text/html,application/xhtml+xml,*/*" },
+      signal: AbortSignal.timeout(14_000),
+    });
+    if (!res.ok) return null;
+    const html = await res.text();
+
+    // Board id: try several layout variants Pinterest uses
+    const boardIdMatch =
+      html.match(/"boardId"\s*:\s*"(\d+)"/) ??            // newer layout
+      html.match(/"board_id"\s*:\s*"(\d+)"/) ??            // API references
+      html.match(/"(\d{10,})"\s*:\s*\{"id"\s*:\s*"\1"/) ?? // Redux boards map key
+      html.match(/"id"\s*:\s*"(\d{10,})"\s*,\s*"pin_count"/); // id adjacent to pin_count
+
+    const boardId = boardIdMatch?.[1] ?? null;
+    if (!boardId) return null;
+
+    const pinCountMatch = html.match(/"pin_count"\s*:\s*(\d+)/);
+    const pinCount = pinCountMatch ? parseInt(pinCountMatch[1], 10) : 0;
+
+    return { boardId, pinCount };
+  } catch {
+    return null;
+  }
+}
+
+/** Headers required by Pinterest's internal XHR endpoints. */
+const PINTEREST_XHR_HEADERS = {
+  "User-Agent": FETCH_HEADERS["User-Agent"],
+  Accept: "application/json, text/javascript, */*, q=0.01",
+  "Accept-Language": "en-US,en;q=0.9",
+  "X-Pinterest-AppState": "active",
+  "X-Requested-With": "XMLHttpRequest",
+};
+
+/**
+ * Paginate Pinterest's internal BoardFeedResource API to collect up to `limit` pins.
+ * Stops when the bookmark cursor returns "-end-" or `limit` has been reached.
+ */
+async function fetchPinterestBoardPaginated(
+  boardUrl: string,
+  boardId: string,
+  limit: number,
+): Promise<PinterestPinData[]> {
+  const results: PinterestPinData[] = [];
+  let bookmark: string | undefined;
+  const sourcePath = (() => {
+    try {
+      return new URL(boardUrl).pathname.replace(/\/?$/, "/");
+    } catch {
+      return "/";
+    }
+  })();
+
+  while (results.length < limit) {
+    const options: Record<string, unknown> = {
+      board_id: boardId,
+      add_vase: false,
+      field_set_key: "react_grid_pin",
+      is_own_profile_pins: false,
+      redux_normalize_feed: true,
+    };
+    if (bookmark) options.bookmarks = [bookmark];
+
+    const apiUrl = new URL("https://www.pinterest.com/resource/BoardFeedResource/get/");
+    apiUrl.searchParams.set("source_url", sourcePath);
+    apiUrl.searchParams.set("data", JSON.stringify({ options, context: {} }));
+    apiUrl.searchParams.set("_", Date.now().toString());
+
+    let resp: Record<string, unknown> | undefined;
+    try {
+      const res = await safeFetch(apiUrl.toString(), {
+        headers: { ...PINTEREST_XHR_HEADERS, Referer: boardUrl },
+        signal: AbortSignal.timeout(12_000),
+      });
+      if (!res.ok) break;
+      const json = (await res.json()) as Record<string, unknown>;
+      resp = (json.resource_response ?? json) as Record<string, unknown>;
+    } catch {
+      break;
+    }
+
+    const pins = Array.isArray(resp.data) ? (resp.data as unknown[]) : [];
+    for (const pin of pins) {
+      if (results.length >= limit) break;
+      const p = pin as Record<string, unknown>;
+      const images = p.images as Record<string, { url?: string }> | undefined;
+      const imageUrl =
+        images?.["736x"]?.url ??
+        images?.originals?.url ??
+        images?.["474x"]?.url ??
+        images?.["236x"]?.url ??
+        null;
+      if (!imageUrl || !imageUrl.startsWith("https://")) continue;
+      const pinId = typeof p.id === "string" ? p.id : null;
+      const pinUrl = pinId ? `https://www.pinterest.com/pin/${pinId}/` : null;
+      results.push({ imageUrl, pinUrl });
+    }
+
+    const nextBookmark = resp.bookmark;
+    if (
+      !nextBookmark ||
+      nextBookmark === "-end-" ||
+      pins.length === 0
+    ) break;
+    bookmark = nextBookmark as string;
+  }
+
+  return results;
+}
+
 /**
  * Try the Pinterest board RSS feed — more reliable and returns individual pin URLs.
  * Pinterest RSS typically exposes the 50 most recent pins.
@@ -443,8 +566,12 @@ async function fetchPinterestBoardViaRss(boardUrl: string): Promise<PinterestPin
 }
 
 /**
- * For Pinterest boards: try RSS first (gives pin URLs + up to 50 pins),
- * fall back to HTML regex scraping.
+ * Fetch images from a Pinterest board.
+ *
+ * Strategy (each step falls through to the next on failure):
+ *   1. Internal BoardFeedResource API — paginated, returns the full board up to `limit`
+ *   2. RSS feed — reliable pin URLs but capped at ~25 most-recent pins
+ *   3. HTML regex scraping — last resort, no pin URLs
  */
 export async function fetchPinterestBoardImages(
   url: string,
@@ -452,13 +579,24 @@ export async function fetchPinterestBoardImages(
 ): Promise<PinterestPinData[]> {
   if (!isSafeExternalUrl(url)) return [];
 
-  // RSS is more reliable and returns individual pin URLs
+  // 1. Full paginated fetch via Pinterest's internal XHR API
+  const meta = await extractPinterestBoardMeta(url);
+  if (meta) {
+    const paginated = await fetchPinterestBoardPaginated(url, meta.boardId, limit);
+    if (paginated.length > 0) {
+      console.log(`[pinterest] paginated API: ${paginated.length} pins (board ${meta.boardId}, reported pin_count=${meta.pinCount})`);
+      return paginated;
+    }
+  }
+
+  // 2. RSS fallback — gives pin URLs but only ~25 most-recent pins
   const rssResults = await fetchPinterestBoardViaRss(url);
   if (rssResults.length > 0) {
+    console.log(`[pinterest] RSS fallback: ${rssResults.length} pins`);
     return rssResults.slice(0, limit);
   }
 
-  // HTML fallback — no pin URLs available from this method
+  // 3. HTML regex scraping — no pin URLs, very few pins
   try {
     const res = await safeFetch(url, {
       headers: FETCH_HEADERS,
@@ -475,6 +613,7 @@ export async function fetchPinterestBoardImages(
       (u) => u.includes("/736x/") || u.includes("/originals/") || u.includes("/474x/"),
     );
     const chosen = (preferLarger.length >= 4 ? preferLarger : unique).slice(0, limit);
+    console.log(`[pinterest] HTML scrape fallback: ${chosen.length} pins`);
     return chosen.map((imageUrl) => ({ imageUrl, pinUrl: null }));
   } catch {
     return [];
