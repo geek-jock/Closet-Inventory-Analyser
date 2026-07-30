@@ -730,6 +730,114 @@ export async function fetchPinterestBoardImages(
   }
 }
 
+// ── Pinterest API v5 (OAuth) ───────────────────────────────────────────────────
+
+/**
+ * Fetch all pins from a Pinterest board using the official Pinterest API v5.
+ * Requires a valid OAuth access token with `boards:read` and `pins:read` scopes.
+ *
+ * Uses the numeric board ID extracted from the board page, then paginates
+ * `GET /v5/boards/{boardId}/pins` until all pins are fetched or `limit` is reached.
+ *
+ * Returns an empty array if the board ID cannot be extracted or if the API returns
+ * an error (caller should fall back to unauthenticated methods).
+ */
+export async function fetchPinterestBoardImagesWithToken(
+  url: string,
+  accessToken: string,
+  limit = 600,
+): Promise<PinterestPinData[]> {
+  if (!isSafeExternalUrl(url)) return [];
+
+  const cleanUrl = (() => {
+    try {
+      const u = new URL(url);
+      u.searchParams.delete("invite_code");
+      u.searchParams.delete("sender");
+      return u.toString();
+    } catch {
+      return url;
+    }
+  })();
+
+  // Extract the numeric board ID from the board page HTML
+  const meta = await extractPinterestBoardMeta(cleanUrl);
+  if (!meta) {
+    console.log("[pinterest-v5] could not extract board meta from page, skipping");
+    return [];
+  }
+
+  const { boardId, pinCount } = meta;
+  console.log(
+    `[pinterest-v5] starting OAuth import: boardId=${boardId} pinCount=${pinCount} limit=${limit}`,
+  );
+
+  const results: PinterestPinData[] = [];
+  let bookmark: string | undefined;
+
+  while (results.length < limit) {
+    const apiUrl = new URL(`https://api.pinterest.com/v5/boards/${boardId}/pins`);
+    apiUrl.searchParams.set("page_size", "100");
+    if (bookmark) apiUrl.searchParams.set("bookmark", bookmark);
+
+    let page: { items?: unknown[]; bookmark?: string | null } | undefined;
+    try {
+      const res = await fetch(apiUrl.toString(), {
+        headers: {
+          Authorization: `Bearer ${accessToken}`,
+          Accept: "application/json",
+        },
+        signal: AbortSignal.timeout(15_000),
+      });
+
+      if (!res.ok) {
+        const body = await res.text().catch(() => "");
+        console.warn(
+          `[pinterest-v5] API returned ${res.status}: ${body.slice(0, 200)}`,
+        );
+        break;
+      }
+
+      page = (await res.json()) as typeof page;
+    } catch (err) {
+      console.warn("[pinterest-v5] fetch error:", err);
+      break;
+    }
+
+    const items = Array.isArray(page?.items) ? page.items : [];
+    for (const item of items) {
+      if (results.length >= limit) break;
+      const pin = item as Record<string, unknown>;
+      const pinId = typeof pin.id === "string" ? pin.id : null;
+      const media = pin.media as Record<string, unknown> | undefined;
+      // Pinterest API v5 media.images: { "1200x": {width,height,url}, "600x": {...}, ... }
+      const images = media?.images as Record<string, { url?: string }> | undefined;
+      const imageUrl =
+        images?.["1200x"]?.url ??
+        images?.["736x"]?.url ??
+        images?.["600x"]?.url ??
+        images?.["400x300"]?.url ??
+        null;
+      if (!imageUrl || !imageUrl.startsWith("https://")) continue;
+      const pinUrl = pinId ? `https://www.pinterest.com/pin/${pinId}/` : null;
+      results.push({ imageUrl, pinUrl });
+    }
+
+    console.log(
+      `[pinterest-v5] page: ${items.length} pins (total collected ${results.length})`,
+    );
+
+    const nextBookmark = page?.bookmark;
+    if (!nextBookmark || items.length === 0) break;
+    bookmark = nextBookmark;
+  }
+
+  console.log(
+    `[pinterest-v5] done: ${results.length} pins fetched (board reported ${pinCount})`,
+  );
+  return results;
+}
+
 // ── Image health checking ──────────────────────────────────────────────────────
 
 /**

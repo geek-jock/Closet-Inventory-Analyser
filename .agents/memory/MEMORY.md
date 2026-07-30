@@ -2,3 +2,4 @@
 - [Orval zod v4 format:uri](orval-zod-v4-format-uri.md) — format:uri generates zod.url() which doesn't exist in zod v4; remove it from OpenAPI spec
 - [Drizzle vector column project references](drizzle-vector-project-references.md) — vector() columns drop from $inferSelect .d.ts; explicitly define the row type and rebuild lib/db after schema changes
 - [Pinterest board scraping limits](pinterest-board-scraping-limits.md) — unauthenticated cap is ~50-66 pins (pidgets+RSS merge); internal API 403s; full boards need Pinterest OAuth
+- [Pinterest OAuth token flow](pinterest-oauth.md) — OAuth app must pre-register exact redirect URI; board_id extracted from page HTML; secrets PINTEREST_CLIENT_ID + PINTEREST_CLIENT_SECRET required

@@ -15,6 +15,9 @@ import {
   useListPieceCategoryOverrides,
   useSetPieceCategoryOverride,
   getListPieceCategoryOverridesQueryKey,
+  useGetPinterestAuthStatus,
+  useDisconnectPinterest,
+  getGetPinterestAuthStatusQueryKey,
   PinterestAnalysisResult,
   InspirationReference,
   StyleConceptNode,
@@ -1143,6 +1146,108 @@ function BoardImportProgress({
   );
 }
 
+// ── Pinterest connect banner ──────────────────────────────────────────────────
+function PinterestConnectBanner() {
+  const qc = useQueryClient();
+  const { data: status, isLoading } = useGetPinterestAuthStatus();
+  const disconnectMutation = useDisconnectPinterest();
+  const [flashMsg, setFlashMsg] = useState<{ type: "success" | "error"; text: string } | null>(null);
+
+  // Handle OAuth callback URL params
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    const connected = params.get("pinterest_connected");
+    const error = params.get("pinterest_error");
+    if (connected === "1") {
+      setFlashMsg({ type: "success", text: "Pinterest connected! Board imports will now fetch all pins." });
+      qc.invalidateQueries({ queryKey: getGetPinterestAuthStatusQueryKey() });
+      // Remove the query param without reloading
+      const cleanUrl = window.location.pathname + window.location.hash;
+      window.history.replaceState(null, "", cleanUrl);
+    } else if (error) {
+      const msgs: Record<string, string> = {
+        access_denied: "Pinterest access was denied. You can try again.",
+        token_exchange: "Could not exchange the Pinterest token. Please try again.",
+        network: "Network error during Pinterest login. Please try again.",
+        no_token: "Pinterest did not return a valid token. Please try again.",
+      };
+      setFlashMsg({ type: "error", text: msgs[error] ?? "Pinterest connection failed. Please try again." });
+      const cleanUrl = window.location.pathname + window.location.hash;
+      window.history.replaceState(null, "", cleanUrl);
+    }
+  }, [qc]);
+
+  const handleConnect = () => {
+    // Full browser navigation — Pinterest OAuth requires a real redirect.
+    // returnPath is "/inspiration#add": the server splits on "#" so the query
+    // param lands in window.location.search (not inside the fragment).
+    window.location.href =
+      "/api/pinterest-auth/connect?returnPath=" + encodeURIComponent("/inspiration#add");
+  };
+
+  const handleDisconnect = async () => {
+    await disconnectMutation.mutateAsync();
+    qc.invalidateQueries({ queryKey: getGetPinterestAuthStatusQueryKey() });
+  };
+
+  if (isLoading) return null;
+
+  return (
+    <div className="space-y-2">
+      {flashMsg && (
+        <div className={`flex items-start gap-2 text-xs px-3 py-2 border ${
+          flashMsg.type === "success"
+            ? "bg-green-50 text-green-700 border-green-200"
+            : "bg-destructive/5 text-destructive border-destructive/20"
+        }`}>
+          {flashMsg.type === "success" ? (
+            <CheckCircle2 className="w-3.5 h-3.5 shrink-0 mt-0.5" />
+          ) : (
+            <AlertCircle className="w-3.5 h-3.5 shrink-0 mt-0.5" />
+          )}
+          <p>{flashMsg.text}</p>
+          <button className="ml-auto shrink-0 opacity-60 hover:opacity-100" onClick={() => setFlashMsg(null)}>
+            <X className="w-3.5 h-3.5" />
+          </button>
+        </div>
+      )}
+
+      {status?.connected ? (
+        <div className="flex items-center gap-2 text-xs text-muted-foreground border border-border bg-card px-3 py-2">
+          <CheckCircle2 className="w-3.5 h-3.5 text-green-600 shrink-0" />
+          <span className="flex-1">
+            Pinterest connected{status.username ? <> as <span className="font-medium text-foreground">@{status.username}</span></> : ""}
+            {" "}— boards import all pins
+          </span>
+          <button
+            className="text-muted-foreground hover:text-destructive transition-colors shrink-0"
+            onClick={handleDisconnect}
+            disabled={disconnectMutation.isPending}
+          >
+            {disconnectMutation.isPending ? "…" : "Disconnect"}
+          </button>
+        </div>
+      ) : (
+        <button
+          onClick={handleConnect}
+          className="w-full flex items-center gap-2.5 border border-border bg-card hover:bg-secondary/40 transition-colors px-3 py-2.5 text-left group"
+        >
+          <div className="w-7 h-7 rounded-full bg-red-100 flex items-center justify-center shrink-0">
+            <svg viewBox="0 0 24 24" className="w-4 h-4 fill-red-600" aria-hidden>
+              <path d="M12 0C5.373 0 0 5.373 0 12c0 5.084 3.163 9.426 7.627 11.174-.105-.949-.2-2.405.042-3.441.218-.937 1.407-5.965 1.407-5.965s-.359-.719-.359-1.782c0-1.668.967-2.914 2.171-2.914 1.023 0 1.518.769 1.518 1.69 0 1.029-.655 2.568-.994 3.995-.283 1.194.599 2.169 1.777 2.169 2.133 0 3.772-2.249 3.772-5.495 0-2.873-2.064-4.882-5.012-4.882-3.414 0-5.418 2.561-5.418 5.207 0 1.031.397 2.138.893 2.738a.36.36 0 0 1 .083.345l-.333 1.36c-.053.22-.174.267-.402.161-1.499-.698-2.436-2.889-2.436-4.649 0-3.785 2.75-7.262 7.929-7.262 4.163 0 7.398 2.967 7.398 6.931 0 4.136-2.607 7.464-6.227 7.464-1.216 0-2.359-.632-2.75-1.378l-.748 2.853c-.271 1.043-1.002 2.35-1.492 3.146C9.57 23.812 10.763 24 12 24c6.627 0 12-5.373 12-12S18.627 0 12 0z" />
+            </svg>
+          </div>
+          <div className="flex-1 min-w-0">
+            <p className="text-xs font-medium text-foreground leading-tight">Connect Pinterest</p>
+            <p className="text-[10px] text-muted-foreground leading-tight">Import all pins from large boards (100+)</p>
+          </div>
+          <ExternalLink className="w-3.5 h-3.5 text-muted-foreground shrink-0 opacity-0 group-hover:opacity-100 transition-opacity" />
+        </button>
+      )}
+    </div>
+  );
+}
+
 // ── URL input bar ─────────────────────────────────────────────────────────────
 function UrlInputBar({
   onResult,
@@ -1721,6 +1826,8 @@ function AddTab({
       </div>
 
       <UrlInputBar onResult={onUrlResult} disabled={isBusy} />
+
+      <PinterestConnectBanner />
 
       <p className="text-[10px] text-muted-foreground">
         Supports: Pinterest pins &amp; boards · Instagram posts · TikTok videos · Shopping links (ASOS, Zara, Net-a-Porter…)

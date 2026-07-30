@@ -9,6 +9,7 @@ import pinterestRouter from "./pinterest";
 import preferencesRouter from "./preferences";
 import styleRouter from "./style";
 import inspirationRouter from "./inspiration";
+import pinterestAuthRouter from "./pinterestAuth";
 
 const router: IRouter = Router();
 
@@ -22,5 +23,6 @@ router.use(pinterestRouter);
 router.use(preferencesRouter);
 router.use(styleRouter);
 router.use(inspirationRouter);
+router.use(pinterestAuthRouter);
 
 export default router;

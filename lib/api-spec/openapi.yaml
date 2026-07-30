@@ -28,6 +28,8 @@ tags:
     description: Style knowledge graph and profile
   - name: inspiration
     description: URL-based inspiration analysis (Pinterest, Instagram, TikTok, Shopping)
+  - name: pinterest-auth
+    description: Pinterest OAuth account connection
 paths:
   /healthz:
     get:
@@ -1101,6 +1103,41 @@ paths:
               schema:
                 $ref: "#/components/schemas/ErrorEnvelope"
 
+  # ── Pinterest Auth ────────────────────────────────────────────────────────
+  /pinterest-auth/status:
+    get:
+      operationId: getPinterestAuthStatus
+      tags: [pinterest-auth]
+      summary: Get Pinterest account connection status
+      responses:
+        "200":
+          description: Connection status
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PinterestAccountStatus"
+        "401":
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+
+  /pinterest-auth/disconnect:
+    delete:
+      operationId: disconnectPinterest
+      tags: [pinterest-auth]
+      summary: Remove stored Pinterest OAuth token
+      responses:
+        "204":
+          description: Disconnected
+        "401":
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+
   # ── Style Profile ────────────────────────────────────────────────────────
   /style/profile:
     get:
@@ -2103,6 +2140,21 @@ components:
             type: string
         fitNotes:
           type: ["string", "null"]
+
+    # ── Pinterest Auth ────────────────────────────────────────────────────────
+    PinterestAccountStatus:
+      type: object
+      required: [connected]
+      properties:
+        connected:
+          type: boolean
+        username:
+          type: ["string", "null"]
+          description: Pinterest username when connected
+        createdAt:
+          type: ["string", "null"]
+          format: date-time
+          description: When the account was first connected
 
     # ── Storage ───────────────────────────────────────────────────────────────
     UploadUrlRequest:

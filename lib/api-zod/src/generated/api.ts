@@ -1198,6 +1198,22 @@ export const DeleteInspirationResponse = zod.void()
 
 
 /**
+ * @summary Get Pinterest account connection status
+ */
+export const GetPinterestAuthStatusResponse = zod.object({
+  "connected": zod.boolean(),
+  "username": zod.string().nullish().describe('Pinterest username when connected'),
+  "createdAt": zod.coerce.date().nullish().describe('When the account was first connected')
+})
+
+
+/**
+ * @summary Remove stored Pinterest OAuth token
+ */
+export const DisconnectPinterestResponse = zod.void()
+
+
+/**
  * @summary Get the user's dynamic style profile derived from the knowledge graph
  */
 export const GetStyleProfileResponse = zod.object({

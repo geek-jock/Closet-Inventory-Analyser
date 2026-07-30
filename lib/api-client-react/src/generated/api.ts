@@ -43,6 +43,7 @@ import type {
   OutfitSuggestion,
   OutfitSuggestionsResult,
   PieceCategoryOverride,
+  PinterestAccountStatus,
   PinterestAnalysisInput,
   PinterestAnalysisResult,
   PinterestReference,
@@ -2818,6 +2819,154 @@ export const useDeleteInspiration = <TError = ErrorType<ErrorEnvelope>,
         TContext
       > => {
       return useMutation(getDeleteInspirationMutationOptions(options));
+    }
+
+export const getGetPinterestAuthStatusUrl = () => {
+
+
+
+
+  return `/api/pinterest-auth/status`
+}
+
+/**
+ * @summary Get Pinterest account connection status
+ */
+export const getPinterestAuthStatus = async ( options?: RequestInit): Promise<PinterestAccountStatus> => {
+
+  return customFetch<PinterestAccountStatus>(getGetPinterestAuthStatusUrl(),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getGetPinterestAuthStatusQueryKey = () => {
+    return [
+    `/api/pinterest-auth/status`
+    ] as const;
+    }
+
+
+export const getGetPinterestAuthStatusQueryOptions = <TData = Awaited<ReturnType<typeof getPinterestAuthStatus>>, TError = ErrorType<ErrorEnvelope>>( options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getPinterestAuthStatus>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getGetPinterestAuthStatusQueryKey();
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof getPinterestAuthStatus>>> = ({ signal }) => getPinterestAuthStatus({ signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getPinterestAuthStatus>>, TError, TData> & { queryKey: QueryKey }
+}
+
+export type GetPinterestAuthStatusQueryResult = NonNullable<Awaited<ReturnType<typeof getPinterestAuthStatus>>>
+export type GetPinterestAuthStatusQueryError = ErrorType<ErrorEnvelope>
+
+
+/**
+ * @summary Get Pinterest account connection status
+ */
+
+export function useGetPinterestAuthStatus<TData = Awaited<ReturnType<typeof getPinterestAuthStatus>>, TError = ErrorType<ErrorEnvelope>>(
+  options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getPinterestAuthStatus>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+
+ ):  UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+
+  const queryOptions = getGetPinterestAuthStatusQueryOptions(options)
+
+  const query = useQuery(queryOptions) as  UseQueryResult<TData, TError> & { queryKey: QueryKey };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+
+export const getDisconnectPinterestUrl = () => {
+
+
+
+
+  return `/api/pinterest-auth/disconnect`
+}
+
+/**
+ * @summary Remove stored Pinterest OAuth token
+ */
+export const disconnectPinterest = async ( options?: RequestInit): Promise<void> => {
+
+  return customFetch<void>(getDisconnectPinterestUrl(),
+  {
+    ...options,
+    method: 'DELETE'
+
+
+  }
+);}
+
+
+
+
+
+export const getDisconnectPinterestMutationOptions = <TError = ErrorType<ErrorEnvelope>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof disconnectPinterest>>, TError,void, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof disconnectPinterest>>, TError,void, TContext> => {
+
+const mutationKey = ['disconnectPinterest'];
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof disconnectPinterest>>, void> = () => {
+
+
+          return  disconnectPinterest(requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type DisconnectPinterestMutationResult = NonNullable<Awaited<ReturnType<typeof disconnectPinterest>>>
+
+    export type DisconnectPinterestMutationError = ErrorType<ErrorEnvelope>
+
+    /**
+ * @summary Remove stored Pinterest OAuth token
+ */
+export const useDisconnectPinterest = <TError = ErrorType<ErrorEnvelope>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof disconnectPinterest>>, TError,void, TContext>, request?: SecondParameter<typeof customFetch>}
+ ): UseMutationResult<
+        Awaited<ReturnType<typeof disconnectPinterest>>,
+        TError,
+        void,
+        TContext
+      > => {
+      return useMutation(getDisconnectPinterestMutationOptions(options));
     }
 
 export const getGetStyleProfileUrl = () => {

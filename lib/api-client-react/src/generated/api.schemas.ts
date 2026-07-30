@@ -559,6 +559,20 @@ export interface UserPreferencesInput {
   fitNotes?: string | null;
 }
 
+export interface PinterestAccountStatus {
+  connected: boolean;
+  /**
+     * Pinterest username when connected
+     * @nullable
+     */
+  username?: string | null;
+  /**
+     * When the account was first connected
+     * @nullable
+     */
+  createdAt?: string | null;
+}
+
 export interface UploadUrlRequest {
   /** @minLength 1 */
   name: string;

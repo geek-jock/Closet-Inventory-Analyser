@@ -17,6 +17,7 @@ import {
   boardImportFailuresTable,
   pieceCropCacheTable,
   pieceCategoryOverridesTable,
+  pinterestAccountsTable,
 } from "@workspace/db";
 import { requireAuth, getUserId } from "../lib/auth";
 import { toPublicItem } from "../lib/wardrobePublic";
@@ -26,6 +27,7 @@ import {
   resolveUrl,
   resolvePrimaryImage,
   fetchPinterestBoardImages,
+  fetchPinterestBoardImagesWithToken,
   fetchImageAsBase64,
   fetchOgImage,
   checkImageHealth,
@@ -640,7 +642,25 @@ router.post("/inspiration/analyze-url", requireAuth, async (req, res): Promise<v
   try {
     if (sourceType === "pinterest_board") {
       // ── Board branch: queue async job, respond immediately ────────────────
-      const pinData = await fetchPinterestBoardImages(url, 600);
+      // Prefer Pinterest API v5 (OAuth) if the user has connected their account
+      let pinData: PinterestPinData[];
+      const [pinterestAccount] = await db
+        .select({ accessToken: pinterestAccountsTable.accessToken })
+        .from(pinterestAccountsTable)
+        .where(eq(pinterestAccountsTable.userId, userId))
+        .limit(1);
+
+      if (pinterestAccount?.accessToken) {
+        console.log(`[board-import] using Pinterest API v5 (OAuth) for ${url}`);
+        pinData = await fetchPinterestBoardImagesWithToken(url, pinterestAccount.accessToken, 600);
+        if (pinData.length === 0) {
+          // Token may be expired or board not accessible — fall back to unauthenticated
+          console.log("[board-import] OAuth fetch returned 0 pins, falling back to unauthenticated");
+          pinData = await fetchPinterestBoardImages(url, 600);
+        }
+      } else {
+        pinData = await fetchPinterestBoardImages(url, 600);
+      }
 
       if (pinData.length === 0) {
         res.status(422).json({
