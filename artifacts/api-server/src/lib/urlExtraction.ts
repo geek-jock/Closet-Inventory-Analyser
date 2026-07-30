@@ -387,38 +387,14 @@ export interface PinterestPinData {
 // ── Pinterest internal API (full board pagination) ────────────────────────────
 
 /**
- * Walk a parsed JSON value (depth-limited) looking for the first object that
- * has both `id` (a numeric string ≥10 digits) and `pin_count` (positive number).
- * That object is the Pinterest board descriptor.
- */
-function findBoardObject(
-  value: unknown,
-  depth = 0,
-): { boardId: string; pinCount: number } | null {
-  if (depth > 8 || value === null || typeof value !== "object") return null;
-  const obj = value as Record<string, unknown>;
-
-  // Check if this node looks like a board
-  if (
-    typeof obj.id === "string" &&
-    /^\d{10,}$/.test(obj.id) &&
-    typeof obj.pin_count === "number" &&
-    obj.pin_count > 0
-  ) {
-    return { boardId: obj.id, pinCount: obj.pin_count };
-  }
-
-  // Recurse into array elements and object values
-  for (const child of Object.values(obj)) {
-    const found = findBoardObject(child, depth + 1);
-    if (found) return found;
-  }
-  return null;
-}
-
-/**
- * Fetch a Pinterest board page and extract the numeric board_id + pin_count
- * embedded in the `__PWS_DATA__` script tag.
+ * Fetch a Pinterest board page and extract the numeric board_id + pin_count.
+ *
+ * Pinterest embeds Redux state in `<script id="__PWS_INITIAL_PROPS__">`.
+ * The boards dictionary lives at `initialReduxState.boards` and is keyed by
+ * board_id, so the board ID is the dict key rather than a field inside the
+ * board object:
+ *   { "initialReduxState": { "boards": { "<boardId>": { "pin_count": 133, … } } } }
+ *
  * Returns null when the board is private or the page structure is unrecognised.
  */
 async function extractPinterestBoardMeta(
@@ -433,30 +409,44 @@ async function extractPinterestBoardMeta(
     if (!res.ok) return null;
     const html = await res.text();
 
-    // Pinterest embeds board data in a <script id="__PWS_DATA__"> tag.
-    // Parse it as JSON and walk the tree for an object with both `id` and `pin_count`.
-    const scriptMatch = html.match(/<script[^>]+id="__PWS_DATA__"[^>]*>([\s\S]*?)<\/script>/);
-    if (scriptMatch?.[1]) {
+    // Primary path: parse __PWS_INITIAL_PROPS__ and read initialReduxState.boards
+    const propsMatch = html.match(
+      /<script[^>]+id="__PWS_INITIAL_PROPS__"[^>]*>([\s\S]*?)<\/script>/,
+    );
+    if (propsMatch?.[1]) {
       try {
-        const data = JSON.parse(scriptMatch[1]);
-        const found = findBoardObject(data);
-        if (found) {
-          console.log(`[pinterest] meta extracted: boardId=${found.boardId} pinCount=${found.pinCount}`);
-          return found;
+        const props = JSON.parse(propsMatch[1]) as Record<string, unknown>;
+        const boards = (
+          (props.initialReduxState as Record<string, unknown> | undefined)?.boards
+        ) as Record<string, Record<string, unknown>> | undefined;
+        if (boards && typeof boards === "object") {
+          for (const [boardId, board] of Object.entries(boards)) {
+            if (
+              /^\d{10,}$/.test(boardId) &&
+              typeof board?.pin_count === "number" &&
+              board.pin_count > 0
+            ) {
+              const pinCount = board.pin_count as number;
+              console.log(`[pinterest] meta extracted: boardId=${boardId} pinCount=${pinCount}`);
+              return { boardId, pinCount };
+            }
+          }
         }
       } catch {
         // JSON parse failed — fall through to regex
       }
     }
 
-    // Regex fallback: look for "id":"DIGITS" within 600 chars before "pin_count"
-    // (The id field is often 300+ chars before pin_count in the raw HTML.)
-    const regexMatch = html.match(/"id"\s*:\s*"(\d{10,})"[\s\S]{0,600}"pin_count"\s*:\s*(\d+)/);
+    // Regex fallback: match the boards map key pattern
+    // {"<boardId>":{"node_id":...,"pin_count":N,...}}
+    const regexMatch = html.match(/"(\d{10,})"\s*:\s*\{[^}]{0,400}"pin_count"\s*:\s*(\d+)/);
     if (regexMatch) {
       const boardId = regexMatch[1];
       const pinCount = parseInt(regexMatch[2], 10);
-      console.log(`[pinterest] meta via regex fallback: boardId=${boardId} pinCount=${pinCount}`);
-      return { boardId, pinCount };
+      if (pinCount > 0) {
+        console.log(`[pinterest] meta via regex fallback: boardId=${boardId} pinCount=${pinCount}`);
+        return { boardId, pinCount };
+      }
     }
 
     console.log("[pinterest] meta extraction failed — no board object found in page");
