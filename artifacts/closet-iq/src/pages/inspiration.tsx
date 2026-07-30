@@ -496,11 +496,23 @@ function InspirationDetailModal({
           {/* Image */}
           <div className="sm:w-2/5 shrink-0">
             <div className="aspect-[3/4] bg-secondary overflow-hidden">
-              <RetryImage
-                src={getImageSrc(inspiration.imageUrl)}
-                alt="Inspiration"
-                className="w-full h-full object-cover"
-              />
+              {inspiration.imageBroken ? (
+                <div className="w-full h-full flex flex-col items-center justify-center gap-3 bg-secondary text-muted-foreground/40 px-4 text-center">
+                  <AlertCircle className="w-8 h-8 shrink-0" strokeWidth={1} />
+                  <p className="text-xs text-muted-foreground/60 leading-snug">
+                    Image could not be loaded.<br />
+                    {inspiration.sourceUrl && (
+                      <span>Try opening the original source.</span>
+                    )}
+                  </p>
+                </div>
+              ) : (
+                <RetryImage
+                  src={getImageSrc(inspiration.imageUrl)}
+                  alt="Inspiration"
+                  className="w-full h-full object-cover"
+                />
+              )}
             </div>
           </div>
 
@@ -640,12 +652,19 @@ function InspirationTile({
   return (
     <div className="group relative aspect-[3/4] bg-secondary overflow-hidden cursor-pointer border border-border/40 hover:border-border transition-colors">
       {/* Image */}
-      <RetryImage
-        src={getImageSrc(inspiration.imageUrl)}
-        alt="Inspiration"
-        className="w-full h-full object-cover transition-transform duration-300 group-hover:scale-[1.03]"
-        onClick={onClick}
-      />
+      {inspiration.imageBroken ? (
+        <div className="w-full h-full flex flex-col items-center justify-center gap-2 bg-secondary text-muted-foreground/40 px-3 text-center" onClick={onClick}>
+          <AlertCircle className="w-5 h-5 shrink-0" strokeWidth={1.5} />
+          <span className="text-[9px] uppercase tracking-widest leading-tight">Image unavailable</span>
+        </div>
+      ) : (
+        <RetryImage
+          src={getImageSrc(inspiration.imageUrl)}
+          alt="Inspiration"
+          className="w-full h-full object-cover transition-transform duration-300 group-hover:scale-[1.03]"
+          onClick={onClick}
+        />
+      )}
 
       {/* Source badge — top left */}
       {inspiration.sourceType && inspiration.sourceType !== "upload" && (

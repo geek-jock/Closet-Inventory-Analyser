@@ -1,4 +1,4 @@
-import { pgTable, text, integer, timestamp, jsonb, index } from "drizzle-orm/pg-core";
+import { pgTable, text, integer, timestamp, jsonb, index, boolean } from "drizzle-orm/pg-core";
 import { createInsertSchema } from "drizzle-zod";
 import { z } from "zod/v4";
 
@@ -48,6 +48,12 @@ export const pinterestReferencesTable = pgTable(
     sourceType: text("source_type").notNull().default("upload"),
     boardSummary: jsonb("board_summary").$type<BoardSummaryData | null>(),
     shoppingData: jsonb("shopping_data").$type<ShoppingAnalysisData | null>(),
+    /**
+     * Set to true when the stored imageUrl fails health checks and no better
+     * image could be found via resolvePrimaryImage.  The UI renders a
+     * "couldn't load image" placeholder instead of a broken tile.
+     */
+    imageBroken: boolean("image_broken").notNull().default(false),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [index("pinterest_references_user_id_idx").on(t.userId)]

@@ -477,6 +477,8 @@ export interface InspirationReference {
   analysisExplanation?: string | null;
   shoppingData?: ShoppingAnalysis | null;
   boardSummary?: BoardSummary | null;
+  /** True when the stored imageUrl failed health checks and no better image could be found. The UI should show a "couldn't load image" placeholder instead of a broken tile. */
+  imageBroken?: boolean;
   createdAt: string;
 }
 

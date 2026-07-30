@@ -23,6 +23,7 @@ import {
   fetchPinterestBoardImages,
   fetchImageAsBase64,
   fetchOgImage,
+  checkImageHealth,
   type PinterestPinData,
 } from "../lib/urlExtraction";
 import { upsertConceptNode, insertInspirationEdges } from "../lib/styleGraph";
@@ -565,6 +566,10 @@ router.post("/inspiration/analyze-url", requireAuth, async (req, res): Promise<v
             );
           }
           job.status = "done";
+          // After all pins are saved, repair any that ended up with bad images
+          repairInspirationImages(userId).catch((err) =>
+            console.error("post-board repair error:", err),
+          );
         } catch {
           job.status = "failed";
         } finally {
@@ -662,6 +667,141 @@ router.post("/inspiration/analyze-url", requireAuth, async (req, res): Promise<v
   } catch (err) {
     console.error("inspiration/analyze-url error:", err);
     res.status(500).json({ error: "Analysis failed. Please try again." });
+  }
+});
+
+// ── Image repair ─────────────────────────────────────────────────────────────
+
+/**
+ * Source types that store external URLs — the only rows eligible for image
+ * repair.  Upload rows store local object-storage paths, which are not
+ * external URLs and must never be health-checked or flagged.
+ */
+const EXTERNAL_SOURCE_TYPES = new Set([
+  "pinterest_pin",
+  "pinterest_board",
+  "instagram",
+  "tiktok",
+  "shopping",
+]);
+
+/**
+ * Scan a user's pinterest_references rows and repair bad image URLs.
+ *
+ * Only processes rows whose sourceType is an external URL type and whose
+ * imageUrl starts with http(s) — skips all upload / object-storage rows so
+ * valid user-uploaded inspirations are never accidentally flagged.
+ *
+ * For each eligible row:
+ *  1. Run a quick health check on the stored imageUrl.
+ *  2. If it passes, skip.
+ *  3. If it fails and the row has a sourceUrl + sourceType, re-run
+ *     resolvePrimaryImage to try to find a better image.
+ *  4. If a better image is found, update imageUrl and clear imageBroken.
+ *  5. Otherwise flag imageBroken = true so the UI can show a placeholder.
+ *
+ * Returns counts of { checked, repaired, flagged }.
+ */
+async function repairInspirationImages(
+  userId: string,
+): Promise<{ checked: number; cleared: number; repaired: number; flagged: number }> {
+  const allRefs = await db
+    .select({
+      id: pinterestReferencesTable.id,
+      imageUrl: pinterestReferencesTable.imageUrl,
+      sourceUrl: pinterestReferencesTable.sourceUrl,
+      sourceType: pinterestReferencesTable.sourceType,
+      imageBroken: pinterestReferencesTable.imageBroken,
+    })
+    .from(pinterestReferencesTable)
+    .where(eq(pinterestReferencesTable.userId, userId));
+
+  // Only process external-URL rows — never touch upload/object-storage rows
+  const refs = allRefs.filter(
+    (r) =>
+      EXTERNAL_SOURCE_TYPES.has(r.sourceType) &&
+      (r.imageUrl.startsWith("http://") || r.imageUrl.startsWith("https://")),
+  );
+
+  let cleared = 0;
+  let repaired = 0;
+  let flagged = 0;
+
+  await Promise.allSettled(
+    refs.map(async (ref) => {
+      const health = await checkImageHealth(ref.imageUrl);
+
+      if (health.ok) {
+        // Image URL is healthy. If it was previously flagged as broken, clear the flag.
+        if (ref.imageBroken) {
+          await db
+            .update(pinterestReferencesTable)
+            .set({ imageBroken: false })
+            .where(
+              and(
+                eq(pinterestReferencesTable.id, ref.id),
+                eq(pinterestReferencesTable.userId, userId),
+              ),
+            );
+          cleared++;
+        }
+        return;
+      }
+
+      // Image URL is unhealthy — try to resolve a better one from the source URL
+      let betterUrl: string | null = null;
+      if (ref.sourceUrl) {
+        try {
+          const sourceType = ref.sourceType as Parameters<typeof resolvePrimaryImage>[1];
+          betterUrl = await resolvePrimaryImage(ref.sourceUrl, sourceType);
+          // Only accept the new URL if it also passes a health check
+          if (betterUrl) {
+            const newHealth = await checkImageHealth(betterUrl);
+            if (!newHealth.ok) betterUrl = null;
+          }
+        } catch {
+          betterUrl = null;
+        }
+      }
+
+      if (betterUrl) {
+        await db
+          .update(pinterestReferencesTable)
+          .set({ imageUrl: betterUrl, imageBroken: false })
+          .where(
+            and(
+              eq(pinterestReferencesTable.id, ref.id),
+              eq(pinterestReferencesTable.userId, userId),
+            ),
+          );
+        repaired++;
+      } else {
+        await db
+          .update(pinterestReferencesTable)
+          .set({ imageBroken: true })
+          .where(
+            and(
+              eq(pinterestReferencesTable.id, ref.id),
+              eq(pinterestReferencesTable.userId, userId),
+            ),
+          );
+        flagged++;
+      }
+    }),
+  );
+
+  return { checked: refs.length, cleared, repaired, flagged };
+}
+
+// ── POST /inspiration/repair-images ──────────────────────────────────────────
+router.post("/inspiration/repair-images", requireAuth, async (req, res): Promise<void> => {
+  const userId = getUserId(req);
+  try {
+    const result = await repairInspirationImages(userId);
+    res.json(result);
+  } catch (err) {
+    console.error("repair-images error:", err);
+    res.status(500).json({ error: "Repair failed. Please try again." });
   }
 });
 

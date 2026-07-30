@@ -1007,6 +1007,7 @@ export const listInspirationsResponseRecreatedItemsItemWardrobeItemColorsDefault
 export const listInspirationsResponseRecreatedItemsItemWardrobeItemSeasonsDefault = [];
 export const listInspirationsResponseRecreatedItemsItemWardrobeItemStyleDescriptorsDefault = [];
 export const listInspirationsResponseRecreatedItemsItemWardrobeItemWornCountDefault = 0;
+export const listInspirationsResponseImageBrokenDefault = false;
 
 export const ListInspirationsResponseItem = zod.object({
   "id": zod.number(),
@@ -1057,6 +1058,7 @@ export const ListInspirationsResponseItem = zod.object({
   "topMatchingItemIds": zod.array(zod.number()),
   "explanation": zod.string()
 }).nullish(),
+  "imageBroken": zod.boolean().default(listInspirationsResponseImageBrokenDefault).describe('True when the stored imageUrl failed health checks and no better image could be found. The UI should show a \"couldn\'t load image\" placeholder instead of a broken tile.\n'),
   "createdAt": zod.coerce.date()
 })
 export const ListInspirationsResponse = zod.array(ListInspirationsResponseItem)

@@ -473,6 +473,125 @@ export async function fetchPinterestBoardImages(
   }
 }
 
+// ── Image health checking ──────────────────────────────────────────────────────
+
+/**
+ * Patterns that indicate a placeholder / logo / generic image rather than
+ * user content.  Any URL matching one of these is considered "known-bad".
+ *
+ * Matches (case-insensitive):
+ *   • Instagram / Facebook CDN logo / gradient assets
+ *   • Generic "profile picture" / avatar static assets
+ *   • Very short path segments that are typically icon sprites
+ */
+const KNOWN_BAD_PATTERNS: RegExp[] = [
+  // Instagram / cdninstagram static assets (logos, gradients, default avatars)
+  /cdninstagram\.com\/.*\/(static|logo|gradient|default|profile_pic)/i,
+  /instagram\.com\/static\//i,
+  /scontent.*\.fbcdn\.net\/.*\/[st]\d+x\d+\/.*\.(jpg|png)/i, // small FB thumbnails
+  // Generic placeholder images served by various platforms
+  /\/placeholder[_-]?(image|img|photo|thumb)?\./i,
+  /\/no[_-]?(image|img|photo|thumb)[_-]?available/i,
+  /\/default[_-]?(image|img|photo|avatar|thumb)\./i,
+  /\/missing[_-]?(image|img|photo)\./i,
+];
+
+/**
+ * Returns true when the URL matches a known pattern for placeholder or
+ * generic images that are not user-specific content.
+ */
+export function isKnownBadImageUrl(url: string): boolean {
+  return KNOWN_BAD_PATTERNS.some((re) => re.test(url));
+}
+
+/** Minimum byte size we accept as a real image (anything smaller is likely a placeholder). */
+const MIN_IMAGE_BYTES = 5 * 1024; // 5 KB
+
+/**
+ * Checks whether an image URL points to a real, content-bearing image.
+ * Returns `{ ok: true }` when valid, or `{ ok: false, reason }` when bad.
+ *
+ * Checks performed:
+ *  1. Known-bad URL pattern match
+ *  2. HEAD request: content-type must start with "image/"
+ *  3. HEAD request: content-length (when present) must be >= MIN_IMAGE_BYTES
+ *  4. If content-length is absent, fetches first ~8 KB to measure actual size
+ */
+export async function checkImageHealth(
+  url: string,
+): Promise<{ ok: true } | { ok: false; reason: string }> {
+  if (!isSafeExternalUrl(url)) {
+    return { ok: false, reason: "unsafe url" };
+  }
+  if (isKnownBadImageUrl(url)) {
+    return { ok: false, reason: "known-bad pattern" };
+  }
+
+  try {
+    // ── Step 1: HEAD request ──────────────────────────────────────────────────
+    // Many CDNs (Pinterest, Instagram, etc.) serve HEAD fine.
+    // If HEAD returns 405 (Method Not Allowed) or 403, fall through to GET —
+    // those statuses do NOT mean the image is broken, just that HEAD is blocked.
+    let skipToGet = false;
+
+    const headRes = await safeFetch(url, {
+      method: "HEAD",
+      headers: { ...FETCH_HEADERS, Accept: "image/*" },
+      signal: AbortSignal.timeout(8_000),
+    });
+
+    if (headRes.ok) {
+      const ct = headRes.headers.get("content-type") ?? "";
+      // A non-image content-type from a successful HEAD is a definitive signal
+      if (!ct.startsWith("image/") && !ct.includes("octet-stream") && ct !== "") {
+        return { ok: false, reason: `non-image content-type: ${ct}` };
+      }
+
+      const cl = headRes.headers.get("content-length");
+      if (cl !== null) {
+        const bytes = parseInt(cl, 10);
+        if (!isNaN(bytes) && bytes < MIN_IMAGE_BYTES) {
+          return { ok: false, reason: `too small: ${bytes} bytes` };
+        }
+        // content-length looks good — trust it without a GET
+        return { ok: true };
+      }
+      // HEAD OK but no content-length — fall through to GET for size check
+    } else if (headRes.status === 405 || headRes.status === 403 || headRes.status === 401) {
+      // HEAD not allowed or access gated; fall through to GET before giving up
+      skipToGet = true;
+    } else {
+      // 4xx/5xx that isn't a HEAD-blocking response → treat as broken
+      return { ok: false, reason: `HTTP ${headRes.status}` };
+    }
+
+    // ── Step 2: GET range request (body check) ────────────────────────────────
+    // Used when: HEAD had no content-length, or HEAD was blocked (405/403/401).
+    void skipToGet; // variable used implicitly via fall-through logic above
+    const getRes = await safeFetch(url, {
+      headers: { ...FETCH_HEADERS, Accept: "image/*", Range: "bytes=0-8191" },
+      signal: AbortSignal.timeout(12_000),
+    });
+    if (!getRes.ok && getRes.status !== 206) {
+      return { ok: false, reason: `GET failed: HTTP ${getRes.status}` };
+    }
+
+    // Verify content-type from GET if HEAD was blocked
+    const getCt = getRes.headers.get("content-type") ?? "";
+    if (getCt && !getCt.startsWith("image/") && !getCt.includes("octet-stream")) {
+      return { ok: false, reason: `non-image content-type (GET): ${getCt}` };
+    }
+
+    const buf = await getRes.arrayBuffer();
+    if (buf.byteLength < MIN_IMAGE_BYTES) {
+      return { ok: false, reason: `too small: ${buf.byteLength} bytes` };
+    }
+    return { ok: true };
+  } catch (err) {
+    return { ok: false, reason: `fetch error: ${(err as Error).message}` };
+  }
+}
+
 /** Download an image URL and return base64 + content type */
 export async function fetchImageAsBase64(
   imageUrl: string,

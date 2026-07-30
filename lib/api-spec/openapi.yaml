@@ -1650,6 +1650,13 @@ components:
           nullable: true
           allOf:
             - $ref: "#/components/schemas/BoardSummary"
+        imageBroken:
+          type: boolean
+          description: >
+            True when the stored imageUrl failed health checks and no better
+            image could be found. The UI should show a "couldn't load image"
+            placeholder instead of a broken tile.
+          default: false
         createdAt:
           type: string
           format: date-time
