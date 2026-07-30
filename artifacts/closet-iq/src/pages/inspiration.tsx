@@ -41,6 +41,7 @@ import {
   PencilLine,
   SlidersHorizontal,
   Check,
+  Loader2,
 } from "lucide-react";
 import { useUpload } from "@/hooks/use-upload";
 import { Button } from "@/components/ui/button";
@@ -2708,15 +2709,34 @@ function PieceTile({
       >
         {/* Image / placeholder — 4:5 portrait */}
         <div className="relative aspect-[4/5] overflow-hidden bg-[#f2f2f2]">
-          {displayImage ? (
+          {regenerating ? (
+            /* Blur the source image while regeneration is in flight */
+            <>
+              {cropSourceUrl ? (
+                <img
+                  src={getImageSrc(cropSourceUrl)}
+                  alt=""
+                  aria-hidden
+                  referrerPolicy="no-referrer"
+                  className="absolute inset-0 w-full h-full object-cover scale-105 blur-sm brightness-50"
+                />
+              ) : (
+                <div className="absolute inset-0 bg-gradient-to-r from-[#f2f2f2] via-[#e8e8e8] to-[#f2f2f2] animate-pulse" />
+              )}
+              <div className="absolute inset-0 flex items-center justify-center">
+                <Loader2 className="w-6 h-6 text-white/90 animate-spin drop-shadow-sm" />
+              </div>
+            </>
+          ) : displayImage ? (
             <RetryImage
+              key={displayImage}
               src={getImageSrc(displayImage)}
               alt={piece.label}
-              className="absolute inset-0 w-full h-full object-cover transition-transform duration-500 group-hover:scale-105"
+              className="absolute inset-0 w-full h-full object-cover animate-in fade-in duration-500 group-hover:scale-105"
             />
           ) : cropLoading && cropSourceUrl ? (
             <img
-              src={cropSourceUrl}
+              src={getImageSrc(cropSourceUrl)}
               alt=""
               aria-hidden
               referrerPolicy="no-referrer"
