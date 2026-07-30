@@ -257,6 +257,8 @@ interface BoardJob {
   processed: number;
   saved: number;
   firstImageUrl: string;
+  currentBatch: number;
+  totalBatches: number;
 }
 const boardJobs = new Map<string, BoardJob>();
 
@@ -638,7 +640,7 @@ router.post("/inspiration/analyze-url", requireAuth, async (req, res): Promise<v
   try {
     if (sourceType === "pinterest_board") {
       // ── Board branch: queue async job, respond immediately ────────────────
-      const pinData = await fetchPinterestBoardImages(url, 300);
+      const pinData = await fetchPinterestBoardImages(url, 600);
 
       if (pinData.length === 0) {
         res.status(422).json({
@@ -648,9 +650,10 @@ router.post("/inspiration/analyze-url", requireAuth, async (req, res): Promise<v
         return;
       }
 
-      const toProcess: PinterestPinData[] = pinData.slice(0, 300);
+      const toProcess: PinterestPinData[] = pinData.slice(0, 600);
       const jobId = generateJobId();
 
+      const BATCH = 25;
       const job: BoardJob = {
         userId,
         boardUrl: url,
@@ -659,6 +662,8 @@ router.post("/inspiration/analyze-url", requireAuth, async (req, res): Promise<v
         processed: 0,
         saved: 0,
         firstImageUrl: toProcess[0].imageUrl,
+        currentBatch: 0,
+        totalBatches: Math.ceil(toProcess.length / BATCH),
       };
       boardJobs.set(jobId, job);
 
@@ -682,10 +687,10 @@ router.post("/inspiration/analyze-url", requireAuth, async (req, res): Promise<v
 
       // ── Background processing ──────────────────────────────────────────────
       (async () => {
-        const BATCH = 5;
         const savedImageUrls: string[] = [];
         try {
           for (let i = 0; i < toProcess.length; i += BATCH) {
+            job.currentBatch = Math.floor(i / BATCH) + 1;
             const batch = toProcess.slice(i, i + BATCH);
             await Promise.allSettled(
               batch.map(async ({ imageUrl, pinUrl }) => {
@@ -1144,6 +1149,8 @@ router.get("/inspiration/board-status/:jobId", requireAuth, async (req, res): Pr
     done: job.status === "done" || job.status === "failed",
     firstImageUrl: job.firstImageUrl,
     boardUrl: job.boardUrl,
+    currentBatch: job.currentBatch,
+    totalBatches: job.totalBatches,
   });
 });
 

@@ -1030,6 +1030,19 @@ interface BoardJobState {
   saved: number;
   skipped: number;
   done: boolean;
+  currentBatch: number;
+  totalBatches: number;
+}
+
+/** Renders a tqdm-style block-character progress bar, e.g. ████████░░░░░░░░░░░░ */
+function TqdmBar({ value, max, width = 20 }: { value: number; max: number; width?: number }) {
+  const filled = max > 0 ? Math.round((value / max) * width) : 0;
+  return (
+    <span className="font-mono text-[11px] tracking-tighter select-none">
+      <span className="text-foreground">{"█".repeat(filled)}</span>
+      <span className="text-foreground/20">{"░".repeat(width - filled)}</span>
+    </span>
+  );
 }
 
 function BoardImportProgress({
@@ -1041,50 +1054,65 @@ function BoardImportProgress({
   onDone: () => void;
   onRetry: (boardUrl: string) => void;
 }) {
-  const pct = job.total > 0 ? Math.round((job.processed / job.total) * 100) : 0;
   const isDone = job.done;
   const hasSkipped = isDone && job.skipped > 0;
   const allSaved = isDone && job.skipped === 0;
 
+  // Auto-dismiss when everything succeeded
   useEffect(() => {
     if (!allSaved) return;
-    const t = setTimeout(onDone, 2000);
+    const t = setTimeout(onDone, 3000);
     return () => clearTimeout(t);
   }, [allSaved, onDone]);
 
+  const batchLabel = job.totalBatches > 0
+    ? `Batch ${Math.min(job.currentBatch, job.totalBatches)}/${job.totalBatches}`
+    : null;
+
   return (
-    <div className={`border bg-card p-5 animate-in fade-in slide-in-from-bottom-4 duration-500 space-y-4 ${hasSkipped ? "border-amber-300" : "border-border"}`}>
-      <div className="flex items-center gap-3">
+    <div className={`border bg-card p-5 animate-in fade-in slide-in-from-bottom-4 duration-500 space-y-3 ${hasSkipped ? "border-amber-300" : "border-border"}`}>
+      <div className="flex items-start gap-3">
         {job.firstImageUrl && (
-          <div className="w-12 h-16 bg-secondary shrink-0 overflow-hidden border border-border">
+          <div className="w-10 h-14 bg-secondary shrink-0 overflow-hidden border border-border mt-0.5">
             <RetryImage src={getImageSrc(job.firstImageUrl)} alt="Board" className="w-full h-full object-cover" />
           </div>
         )}
-        <div className="flex-1 min-w-0">
-          <div className="flex items-center justify-between mb-1">
-            <p className={`text-sm font-medium ${hasSkipped ? "text-amber-700" : "text-foreground"}`}>
-              {!isDone && "Importing pins from board…"}
-              {allSaved && `Done — ${job.saved} pin${job.saved !== 1 ? "s" : ""} saved`}
-              {hasSkipped && `${job.saved} saved · ${job.skipped} failed`}
-            </p>
-            <span className="text-xs text-muted-foreground tabular-nums">
-              {job.processed}/{job.total}
-            </span>
+        <div className="flex-1 min-w-0 space-y-2">
+          {/* Status line */}
+          <p className={`text-sm font-medium leading-tight ${hasSkipped ? "text-amber-700" : "text-foreground"}`}>
+            {!isDone && "Importing pins…"}
+            {allSaved && `Done — ${job.saved} pin${job.saved !== 1 ? "s" : ""} saved`}
+            {hasSkipped && `${job.saved} saved · ${job.skipped} couldn't be analysed`}
+          </p>
+
+          {/* tqdm bar */}
+          <div className="space-y-0.5">
+            <div className="flex items-center gap-2">
+              <TqdmBar value={job.processed} max={job.total} width={24} />
+              <span className="text-[10px] text-muted-foreground tabular-nums whitespace-nowrap">
+                {job.processed}/{job.total}
+                {batchLabel && !isDone && (
+                  <span className="ml-1.5 opacity-60">[{batchLabel}]</span>
+                )}
+              </span>
+            </div>
+            {/* Saved / failed counters */}
+            {!isDone && job.processed > 0 && (
+              <p className="text-[10px] text-muted-foreground tabular-nums">
+                {job.saved} saved
+                {job.skipped > 0 && <span className="text-amber-500 ml-2">{job.skipped} failed</span>}
+              </p>
+            )}
           </div>
-          <div className="h-1 bg-secondary w-full overflow-hidden">
-            <div
-              className={`h-full transition-all duration-500 ${hasSkipped ? "bg-amber-400" : "bg-foreground"}`}
-              style={{ width: `${isDone ? 100 : pct}%` }}
-            />
-          </div>
+
           {!isDone && (
-            <p className="text-[10px] text-muted-foreground mt-1.5">
-              Each pin is analysed individually — this may take a minute.
+            <p className="text-[10px] text-muted-foreground">
+              Processing {job.totalBatches > 0 ? `in ${job.totalBatches} batches of 25` : "pins"} — this may take a few minutes.
             </p>
           )}
           {hasSkipped && (
-            <p className="text-[10px] text-amber-600 mt-1.5">
-              Some pins couldn't be analysed. Retry to attempt them again — already-saved pins won't be duplicated.
+            <p className="text-[10px] text-amber-600">
+              Retry to re-attempt failures — saved pins won't be duplicated.
             </p>
           )}
         </div>
@@ -1281,6 +1309,7 @@ export default function InspirationPage() {
           status: string; total: number; processed: number;
           saved: number; skipped: number; done: boolean;
           firstImageUrl: string; boardUrl: string;
+          currentBatch: number; totalBatches: number;
         };
         setBoardJob((prev) => prev ? { ...prev, ...data } : null);
         if (data.done) {
@@ -1338,6 +1367,8 @@ export default function InspirationPage() {
         saved: 0,
         skipped: 0,
         done: false,
+        currentBatch: 0,
+        totalBatches: 0,
       });
       startPolling(jobId);
     } else {
