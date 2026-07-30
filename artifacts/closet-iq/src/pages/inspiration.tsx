@@ -39,6 +39,8 @@ import {
   RotateCcw,
   ChevronDown,
   PencilLine,
+  SlidersHorizontal,
+  Check,
 } from "lucide-react";
 import { useUpload } from "@/hooks/use-upload";
 import { Button } from "@/components/ui/button";
@@ -1882,6 +1884,100 @@ function saveRejected(set: Set<string>) {
   } catch { /* ignore */ }
 }
 
+// ── Filter drawer components ──────────────────────────────────────────────────
+
+function FilterDrawer({
+  isOpen,
+  onClose,
+  title,
+  children,
+}: {
+  isOpen: boolean;
+  onClose: () => void;
+  title: string;
+  children: React.ReactNode;
+}) {
+  if (!isOpen) return null;
+  return createPortal(
+    <div className="fixed inset-0 z-50 flex justify-end">
+      <div className="absolute inset-0 bg-black/40" onClick={onClose} />
+      <div className="relative z-10 w-72 max-w-[85vw] h-full bg-background border-l border-border flex flex-col">
+        <div className="flex items-center justify-between px-5 py-4 border-b border-border shrink-0">
+          <h2 className="text-[11px] font-medium uppercase tracking-widest text-foreground">{title}</h2>
+          <button onClick={onClose} className="text-muted-foreground hover:text-foreground transition-colors">
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+        <div className="flex-1 overflow-y-auto px-5 py-5 space-y-6">
+          {children}
+        </div>
+        <div className="px-5 py-4 border-t border-border shrink-0">
+          <button
+            onClick={onClose}
+            className="w-full py-2.5 text-[11px] font-medium uppercase tracking-widest bg-foreground text-background hover:bg-foreground/90 transition-colors"
+          >
+            Done
+          </button>
+        </div>
+      </div>
+    </div>,
+    document.body
+  );
+}
+
+function FilterSection({ title, children }: { title: string; children: React.ReactNode }) {
+  return (
+    <div className="space-y-3">
+      <h3 className="text-[10px] font-medium uppercase tracking-widest text-muted-foreground">{title}</h3>
+      <div className="space-y-2.5">{children}</div>
+    </div>
+  );
+}
+
+function FilterToggle({
+  label,
+  checked,
+  onChange,
+}: {
+  label: string;
+  checked: boolean;
+  onChange: () => void;
+}) {
+  return (
+    <button onClick={onChange} className="flex items-center gap-2.5 w-full text-left">
+      <div
+        className={`w-4 h-4 border shrink-0 flex items-center justify-center transition-colors ${
+          checked ? "bg-foreground border-foreground" : "border-border/60"
+        }`}
+      >
+        {checked && <Check className="w-2.5 h-2.5 text-background" strokeWidth={3} />}
+      </div>
+      <span
+        className={`text-[11px] capitalize transition-colors ${
+          checked ? "text-foreground font-medium" : "text-muted-foreground"
+        }`}
+      >
+        {label}
+      </span>
+    </button>
+  );
+}
+
+function FilterChip({ label, onRemove }: { label: string; onRemove: () => void }) {
+  return (
+    <span className="inline-flex items-center gap-1 px-2 py-1 text-[9px] font-medium uppercase tracking-widest bg-foreground text-background">
+      {label}
+      <button
+        onClick={onRemove}
+        className="hover:opacity-70 transition-opacity ml-0.5"
+        aria-label={`Remove filter: ${label}`}
+      >
+        <X className="w-2.5 h-2.5" />
+      </button>
+    </span>
+  );
+}
+
 function PiecesTab({
   inspirations,
   isLoading,
@@ -1895,6 +1991,10 @@ function PiecesTab({
   const [selected, setSelected] = useState<PieceEntry | null>(null);
   const [rejectedLabels, setRejectedLabels] = useState<Set<string>>(loadRejected);
   const [showRejected, setShowRejected] = useState(false);
+  const [filterOpen, setFilterOpen] = useState(false);
+  const [filterCategories, setFilterCategories] = useState<Set<PieceCategory>>(new Set());
+  const [filterStatus, setFilterStatus] = useState<"all" | "in-wardrobe" | "missing">("all");
+  const [filterSourceTypes, setFilterSourceTypes] = useState<Set<string>>(new Set());
 
   // Piece category overrides (persisted per user+label)
   const overridesQuery = useListPieceCategoryOverrides();
@@ -1915,6 +2015,22 @@ function PiecesTab({
       { onSuccess: () => qc.invalidateQueries({ queryKey: getListPieceCategoryOverridesQueryKey() }) },
     );
   };
+
+  // Pre-compute inspiration→sourceType map and unique source types for the source filter
+  const inspirationTypeMap = useMemo(() => {
+    const m = new Map<number, string>();
+    for (const ins of inspirations) m.set(ins.id, ins.sourceType);
+    return m;
+  }, [inspirations]);
+
+  const availablePieceSourceTypes = useMemo(() => {
+    const types = new Set<string>();
+    for (const ins of inspirations) types.add(ins.sourceType);
+    return [...types];
+  }, [inspirations]);
+
+  const hasActivePiecesFilters =
+    filterCategories.size > 0 || filterStatus !== "all" || filterSourceTypes.size > 0;
 
   const rejectPiece = (label: string) => {
     setRejectedLabels((prev) => {
@@ -2042,9 +2158,28 @@ function PiecesTab({
     : allPieces.filter((p) => !rejectedLabels.has(p.label.toLowerCase().trim()));
   const hiddenCount = allPieces.length - filteredPieces.filter((p) => !rejectedLabels.has(p.label.toLowerCase().trim())).length;
 
+  // Apply user-selected filters on top of the rejected filter
+  let displayPieces = filteredPieces;
+  if (filterCategories.size > 0) {
+    displayPieces = displayPieces.filter((p) => {
+      const cat = overridesMap.get(p.label.toLowerCase().trim()) ?? detectPieceCategory(p.label);
+      return filterCategories.has(cat);
+    });
+  }
+  if (filterStatus === "in-wardrobe") {
+    displayPieces = displayPieces.filter((p) => p.inWardrobe);
+  } else if (filterStatus === "missing") {
+    displayPieces = displayPieces.filter((p) => !p.inWardrobe);
+  }
+  if (filterSourceTypes.size > 0) {
+    displayPieces = displayPieces.filter((p) =>
+      p.sourceInspirationIds.some((id) => filterSourceTypes.has(inspirationTypeMap.get(id) ?? ""))
+    );
+  }
+
   // Cluster filtered set by category — prefer DB override over auto-detection
   const byCategory = new Map<PieceCategory, PieceEntry[]>();
-  for (const p of filteredPieces) {
+  for (const p of displayPieces) {
     const override = overridesMap.get(p.label.toLowerCase().trim());
     const cat = override ?? detectPieceCategory(p.label);
     if (!byCategory.has(cat)) byCategory.set(cat, []);
@@ -2061,6 +2196,57 @@ function PiecesTab({
 
   return (
     <>
+      {/* Filter header — chips + filter button */}
+      <div className="flex items-start justify-between gap-3 mb-4">
+        <div className="flex flex-wrap gap-1.5">
+          {filterStatus !== "all" && (
+            <FilterChip
+              label={filterStatus === "in-wardrobe" ? "In wardrobe" : "Missing"}
+              onRemove={() => setFilterStatus("all")}
+            />
+          )}
+          {[...filterCategories].map((cat) => (
+            <FilterChip
+              key={cat}
+              label={cat}
+              onRemove={() =>
+                setFilterCategories((prev) => { const n = new Set(prev); n.delete(cat); return n; })
+              }
+            />
+          ))}
+          {[...filterSourceTypes].map((src) => (
+            <FilterChip
+              key={src}
+              label={SOURCE_LABELS[src] ?? src}
+              onRemove={() =>
+                setFilterSourceTypes((prev) => { const n = new Set(prev); n.delete(src); return n; })
+              }
+            />
+          ))}
+          {hasActivePiecesFilters && (
+            <button
+              onClick={() => { setFilterCategories(new Set()); setFilterStatus("all"); setFilterSourceTypes(new Set()); }}
+              className="text-[9px] uppercase tracking-widest text-muted-foreground hover:text-foreground transition-colors px-1 py-1"
+            >
+              Clear all
+            </button>
+          )}
+        </div>
+        <button
+          onClick={() => setFilterOpen(true)}
+          className={`shrink-0 flex items-center gap-1.5 px-3 py-1.5 border transition-colors text-[10px] uppercase tracking-widest ${
+            hasActivePiecesFilters
+              ? "border-foreground bg-foreground text-background"
+              : "border-border text-muted-foreground hover:border-foreground/40 hover:text-foreground"
+          }`}
+        >
+          <SlidersHorizontal className="w-3 h-3" />
+          Filter{hasActivePiecesFilters
+            ? ` (${filterCategories.size + (filterStatus !== "all" ? 1 : 0) + filterSourceTypes.size})`
+            : ""}
+        </button>
+      </div>
+
       {/* Rejected pill */}
       {rejectedLabels.size > 0 && (
         <div className="flex items-center justify-end mb-2">
@@ -2105,6 +2291,19 @@ function PiecesTab({
         })}
       </div>
 
+      {displayPieces.length === 0 && hasActivePiecesFilters && (
+        <div className="py-16 text-center border border-border bg-card/30">
+          <SlidersHorizontal className="w-10 h-10 text-muted-foreground/30 mx-auto mb-4" strokeWidth={1} />
+          <p className="text-muted-foreground font-light">No pieces match your filters.</p>
+          <button
+            onClick={() => { setFilterCategories(new Set()); setFilterStatus("all"); setFilterSourceTypes(new Set()); }}
+            className="text-sm text-muted-foreground underline mt-2 hover:text-foreground transition-colors"
+          >
+            Clear filters
+          </button>
+        </div>
+      )}
+
       {selected && (
         <PieceDetailModal
           piece={selected}
@@ -2116,6 +2315,55 @@ function PiecesTab({
           onViewOutfit={onViewOutfit}
         />
       )}
+
+      <FilterDrawer isOpen={filterOpen} onClose={() => setFilterOpen(false)} title="Filter pieces">
+        <FilterSection title="Category">
+          {PIECE_CATEGORY_ORDER.map((cat) => (
+            <FilterToggle
+              key={cat}
+              label={cat}
+              checked={filterCategories.has(cat)}
+              onChange={() =>
+                setFilterCategories((prev) => {
+                  const n = new Set(prev);
+                  if (n.has(cat)) n.delete(cat); else n.add(cat);
+                  return n;
+                })
+              }
+            />
+          ))}
+        </FilterSection>
+
+        <FilterSection title="Status">
+          {(["all", "in-wardrobe", "missing"] as const).map((s) => (
+            <FilterToggle
+              key={s}
+              label={s === "all" ? "All pieces" : s === "in-wardrobe" ? "In wardrobe" : "Missing / want list"}
+              checked={filterStatus === s}
+              onChange={() => setFilterStatus(s)}
+            />
+          ))}
+        </FilterSection>
+
+        {availablePieceSourceTypes.length > 1 && (
+          <FilterSection title="Source">
+            {availablePieceSourceTypes.map((src) => (
+              <FilterToggle
+                key={src}
+                label={SOURCE_LABELS[src] ?? src}
+                checked={filterSourceTypes.has(src)}
+                onChange={() =>
+                  setFilterSourceTypes((prev) => {
+                    const n = new Set(prev);
+                    if (n.has(src)) n.delete(src); else n.add(src);
+                    return n;
+                  })
+                }
+              />
+            ))}
+          </FilterSection>
+        )}
+      </FilterDrawer>
     </>
   );
 }
@@ -2147,6 +2395,23 @@ function SavesTab({
   initialOpenId?: number;
 }) {
   const [selectedInspiration, setSelectedInspiration] = useState<InspirationItem | null>(null);
+  const [filterOpen, setFilterOpen] = useState(false);
+  const [filterSourceTypes, setFilterSourceTypes] = useState<Set<string>>(new Set());
+  const [filterTags, setFilterTags] = useState<Set<string>>(new Set());
+
+  const availableSaveSourceTypes = useMemo(() => {
+    const types = new Set<string>();
+    for (const ins of inspirations) types.add(ins.sourceType);
+    return [...types];
+  }, [inspirations]);
+
+  const availableTags = useMemo(() => {
+    const tags = new Set<string>();
+    for (const ins of inspirations) {
+      for (const d of ins.styleDescriptors ?? []) tags.add(d);
+    }
+    return [...tags].sort();
+  }, [inspirations]);
 
   // Auto-open the outfit that was navigated to from the Pieces tab
   useEffect(() => {
@@ -2154,6 +2419,20 @@ function SavesTab({
     const match = inspirations.find((ins) => ins.id === initialOpenId);
     if (match) setSelectedInspiration(match);
   }, [initialOpenId, inspirations]);
+
+  const hasActiveSavesFilters = filterSourceTypes.size > 0 || filterTags.size > 0;
+
+  let displayInspirations = inspirations;
+  if (filterSourceTypes.size > 0) {
+    displayInspirations = displayInspirations.filter((ins) => filterSourceTypes.has(ins.sourceType));
+  }
+  if (filterTags.size > 0) {
+    displayInspirations = displayInspirations.filter((ins) =>
+      [...filterTags].some((tag) =>
+        ins.styleDescriptors?.some((d) => d.toLowerCase() === tag.toLowerCase())
+      )
+    );
+  }
 
   if (isLoading) {
     return (
@@ -2179,15 +2458,71 @@ function SavesTab({
 
   return (
     <>
-      <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-2">
-        {inspirations.map((ins) => (
-          <InspirationTile
-            key={ins.id}
-            inspiration={ins}
-            onClick={() => setSelectedInspiration(ins)}
-          />
-        ))}
+      {/* Filter header — chips + filter button */}
+      <div className="flex items-start justify-between gap-3 mb-4">
+        <div className="flex flex-wrap gap-1.5">
+          {[...filterSourceTypes].map((src) => (
+            <FilterChip
+              key={src}
+              label={SOURCE_LABELS[src] ?? src}
+              onRemove={() =>
+                setFilterSourceTypes((prev) => { const n = new Set(prev); n.delete(src); return n; })
+              }
+            />
+          ))}
+          {[...filterTags].map((tag) => (
+            <FilterChip
+              key={tag}
+              label={tag}
+              onRemove={() =>
+                setFilterTags((prev) => { const n = new Set(prev); n.delete(tag); return n; })
+              }
+            />
+          ))}
+          {hasActiveSavesFilters && (
+            <button
+              onClick={() => { setFilterSourceTypes(new Set()); setFilterTags(new Set()); }}
+              className="text-[9px] uppercase tracking-widest text-muted-foreground hover:text-foreground transition-colors px-1 py-1"
+            >
+              Clear all
+            </button>
+          )}
+        </div>
+        <button
+          onClick={() => setFilterOpen(true)}
+          className={`shrink-0 flex items-center gap-1.5 px-3 py-1.5 border transition-colors text-[10px] uppercase tracking-widest ${
+            hasActiveSavesFilters
+              ? "border-foreground bg-foreground text-background"
+              : "border-border text-muted-foreground hover:border-foreground/40 hover:text-foreground"
+          }`}
+        >
+          <SlidersHorizontal className="w-3 h-3" />
+          Filter{hasActiveSavesFilters ? ` (${filterSourceTypes.size + filterTags.size})` : ""}
+        </button>
       </div>
+
+      {displayInspirations.length === 0 && hasActiveSavesFilters ? (
+        <div className="py-16 text-center border border-border bg-card/30">
+          <SlidersHorizontal className="w-10 h-10 text-muted-foreground/30 mx-auto mb-4" strokeWidth={1} />
+          <p className="text-muted-foreground font-light">No saves match your filters.</p>
+          <button
+            onClick={() => { setFilterSourceTypes(new Set()); setFilterTags(new Set()); }}
+            className="text-sm text-muted-foreground underline mt-2 hover:text-foreground transition-colors"
+          >
+            Clear filters
+          </button>
+        </div>
+      ) : (
+        <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-2">
+          {displayInspirations.map((ins) => (
+            <InspirationTile
+              key={ins.id}
+              inspiration={ins}
+              onClick={() => setSelectedInspiration(ins)}
+            />
+          ))}
+        </div>
+      )}
 
       {selectedInspiration && (
         <InspirationDetailModal
@@ -2199,6 +2534,46 @@ function SavesTab({
           }}
         />
       )}
+
+      <FilterDrawer isOpen={filterOpen} onClose={() => setFilterOpen(false)} title="Filter saves">
+        {availableSaveSourceTypes.length > 1 && (
+          <FilterSection title="Source">
+            {availableSaveSourceTypes.map((src) => (
+              <FilterToggle
+                key={src}
+                label={SOURCE_LABELS[src] ?? src}
+                checked={filterSourceTypes.has(src)}
+                onChange={() =>
+                  setFilterSourceTypes((prev) => {
+                    const n = new Set(prev);
+                    if (n.has(src)) n.delete(src); else n.add(src);
+                    return n;
+                  })
+                }
+              />
+            ))}
+          </FilterSection>
+        )}
+
+        {availableTags.length > 0 && (
+          <FilterSection title="Style tags">
+            {availableTags.slice(0, 30).map((tag) => (
+              <FilterToggle
+                key={tag}
+                label={tag}
+                checked={filterTags.has(tag)}
+                onChange={() =>
+                  setFilterTags((prev) => {
+                    const n = new Set(prev);
+                    if (n.has(tag)) n.delete(tag); else n.add(tag);
+                    return n;
+                  })
+                }
+              />
+            ))}
+          </FilterSection>
+        )}
+      </FilterDrawer>
     </>
   );
 }
