@@ -7,16 +7,19 @@
  */
 import { Router, type IRouter } from "express";
 import { eq, and, desc, inArray, lt } from "drizzle-orm";
+import crypto from "node:crypto";
+import sharp from "sharp";
 import {
   db,
   pinterestReferencesTable,
   wardrobeItemsTable,
   styleConceptNodesTable,
   boardImportFailuresTable,
+  pieceCropCacheTable,
 } from "@workspace/db";
 import { requireAuth, getUserId } from "../lib/auth";
 import { toPublicItem } from "../lib/wardrobePublic";
-import { openai } from "@workspace/integrations-openai-ai-server";
+import { openai, extractPieceFromOutfit, generatePieceConcept } from "@workspace/integrations-openai-ai-server";
 import {
   detectUrlType,
   resolveUrl,
@@ -1057,6 +1060,131 @@ router.delete("/inspiration/:id", requireAuth, async (req, res): Promise<void> =
   }
 
   res.sendStatus(204);
+});
+
+// ── POST /inspiration/generate-piece-concept ─────────────────────────────────
+// Generate a product-shot image from the piece label alone (no source photo).
+// Stores the result under the same crop cache key so it replaces any bad extraction.
+router.post("/inspiration/generate-piece-concept", requireAuth, async (req, res): Promise<void> => {
+  const userId = getUserId(req);
+  const { imageUrl, pieceLabel } = req.body as { imageUrl?: string; pieceLabel?: string };
+
+  if (!imageUrl || !pieceLabel) {
+    res.status(400).json({ error: "imageUrl and pieceLabel are required" });
+    return;
+  }
+
+  const rawKey = crypto
+    .createHash("sha256")
+    .update(`${imageUrl}||${pieceLabel.toLowerCase().trim()}`)
+    .digest("hex");
+  const cacheKey = `v4|${rawKey}`;
+
+  // Delete any existing (bad) entry then insert the concept image
+  let finalBuffer: Buffer;
+  try {
+    finalBuffer = await generatePieceConcept(pieceLabel);
+  } catch (err) {
+    console.error("Piece concept generation error:", err);
+    res.status(422).json({ error: "AI failed to generate concept image" });
+    return;
+  }
+
+  const dataUrl = `data:image/jpeg;base64,${finalBuffer.toString("base64")}`;
+
+  await db
+    .delete(pieceCropCacheTable)
+    .where(and(eq(pieceCropCacheTable.userId, userId), eq(pieceCropCacheTable.cacheKey, cacheKey)));
+  await db.insert(pieceCropCacheTable).values({ userId, cacheKey, imageData: dataUrl });
+
+  res.json({ dataUrl });
+});
+
+// ── POST /inspiration/reset-crop-piece ───────────────────────────────────────
+// Delete the cached crop result for a specific (imageUrl, pieceLabel) pair so
+// the next cropPiece call re-runs the AI extraction fresh.
+router.post("/inspiration/reset-crop-piece", requireAuth, async (req, res): Promise<void> => {
+  const userId = getUserId(req);
+  const { imageUrl, pieceLabel } = req.body as { imageUrl?: string; pieceLabel?: string };
+
+  if (!imageUrl || !pieceLabel) {
+    res.status(400).json({ error: "imageUrl and pieceLabel are required" });
+    return;
+  }
+
+  const rawKey = crypto
+    .createHash("sha256")
+    .update(`${imageUrl}||${pieceLabel.toLowerCase().trim()}`)
+    .digest("hex");
+  const cacheKey = `v4|${rawKey}`;
+
+  await db
+    .delete(pieceCropCacheTable)
+    .where(and(eq(pieceCropCacheTable.userId, userId), eq(pieceCropCacheTable.cacheKey, cacheKey)));
+
+  res.sendStatus(204);
+});
+
+// ── POST /inspiration/crop-piece ──────────────────────────────────────────────
+// Use OpenAI gpt-image-1 editing to extract a single piece from an outfit photo
+// and place it on a clean white background (editorial / e-commerce product shot).
+// Results are cached per (userId, imageUrl, pieceLabel) so each pair is processed once.
+// Cache key uses a "v4|" prefix — earlier entries used wrong source images (shopping product shots
+// were incorrectly reused for unrelated missing pieces). v4 retires those stale crops.
+router.post("/inspiration/crop-piece", requireAuth, async (req, res): Promise<void> => {
+  const userId = getUserId(req);
+  const { imageUrl, pieceLabel } = req.body as { imageUrl?: string; pieceLabel?: string };
+
+  if (!imageUrl || !pieceLabel) {
+    res.status(400).json({ error: "imageUrl and pieceLabel are required" });
+    return;
+  }
+
+  // ── Cache check (v3 prefix retires old bounding-box crops) ──────────────────
+  const rawKey = crypto
+    .createHash("sha256")
+    .update(`${imageUrl}||${pieceLabel.toLowerCase().trim()}`)
+    .digest("hex");
+  const cacheKey = `v4|${rawKey}`;
+
+  const [cached] = await db
+    .select()
+    .from(pieceCropCacheTable)
+    .where(and(eq(pieceCropCacheTable.userId, userId), eq(pieceCropCacheTable.cacheKey, cacheKey)))
+    .limit(1);
+
+  if (cached?.imageData) {
+    res.json({ dataUrl: cached.imageData });
+    return;
+  }
+
+  // ── Download source image ────────────────────────────────────────────────────
+  const downloaded = await fetchImageAsBase64(imageUrl);
+  if (!downloaded) {
+    res.status(422).json({ error: "Could not download image" });
+    return;
+  }
+
+  // ── Extract piece with gpt-image-1 and composite onto white ─────────────────
+  const sourceBuffer = Buffer.from(downloaded.base64, "base64");
+  let finalBuffer: Buffer;
+  try {
+    finalBuffer = await extractPieceFromOutfit(
+      sourceBuffer,
+      downloaded.contentType ?? "image/jpeg",
+      pieceLabel,
+    );
+  } catch (err) {
+    console.error("Piece extraction AI error:", err);
+    res.status(422).json({ error: "AI failed to extract piece" });
+    return;
+  }
+
+  const dataUrl = `data:image/jpeg;base64,${finalBuffer.toString("base64")}`;
+
+  await db.insert(pieceCropCacheTable).values({ userId, cacheKey, imageData: dataUrl });
+
+  res.json({ dataUrl });
 });
 
 export default router;

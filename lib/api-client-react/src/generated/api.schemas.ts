@@ -630,3 +630,32 @@ export type RetryImportFailure200 = {
   referenceId: number;
 };
 
+export type GeneratePieceConceptBody = {
+  /** Source image URL — used to derive the cache key (not passed to AI) */
+  imageUrl: string;
+  /** Text label used as the generation prompt */
+  pieceLabel: string;
+};
+
+export type GeneratePieceConcept200 = {
+  dataUrl: string;
+};
+
+export type ResetCropPieceBody = {
+  imageUrl: string;
+  pieceLabel: string;
+};
+
+export type CropPieceBody = {
+  /** Full URL of the outfit photo */
+  imageUrl: string;
+  /** Label of the piece to extract (e.g. "white button-down shirt") */
+  pieceLabel: string;
+};
+
+export type CropPiece200 = {
+  /** Base64 JPEG data URL — use directly as <img src> with no extra round-trip */
+  dataUrl: string;
+};
+
+

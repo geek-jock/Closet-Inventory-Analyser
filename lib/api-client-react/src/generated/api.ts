@@ -23,6 +23,11 @@ import type {
   AttributeExtractionInput,
   ConfirmUploadRequest,
   ConfirmUploadResponse,
+  CropPiece200,
+  CropPieceBody,
+  GeneratePieceConcept200,
+  GeneratePieceConceptBody,
+  ResetCropPieceBody,
   ErrorEnvelope,
   ExtractedAttributes,
   GetRecentOutfitHistoryParams,
@@ -2379,6 +2384,113 @@ export const useDeleteImportFailure = <TError = ErrorType<ErrorEnvelope>,
         TContext
       > => {
       return useMutation(getDeleteImportFailureMutationOptions(options));
+    }
+
+export const getGeneratePieceConceptUrl = () => `/api/inspiration/generate-piece-concept`;
+
+/**
+ * @summary Generate a product-shot image from the piece label alone, replacing any bad cached extraction
+ */
+export const generatePieceConcept = async (generatePieceConceptBody: GeneratePieceConceptBody, options?: RequestInit): Promise<GeneratePieceConcept200> => {
+  return customFetch<GeneratePieceConcept200>(getGeneratePieceConceptUrl(), {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...options?.headers },
+    body: JSON.stringify(generatePieceConceptBody),
+  });
+};
+
+export type GeneratePieceConceptMutationResult = NonNullable<Awaited<ReturnType<typeof generatePieceConcept>>>;
+export type GeneratePieceConceptMutationBody = BodyType<GeneratePieceConceptBody>;
+export type GeneratePieceConceptMutationError = ErrorType<ErrorEnvelope>;
+
+export const getResetCropPieceUrl = () => `/api/inspiration/reset-crop-piece`;
+
+/**
+ * @summary Delete the cached crop result for a piece so the next request re-extracts fresh
+ */
+export const resetCropPiece = async (resetCropPieceBody: ResetCropPieceBody, options?: RequestInit): Promise<void> => {
+  await customFetch<void>(getResetCropPieceUrl(), {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...options?.headers },
+    body: JSON.stringify(resetCropPieceBody),
+  });
+};
+
+export type ResetCropPieceMutationResult = void;
+export type ResetCropPieceMutationBody = BodyType<ResetCropPieceBody>;
+export type ResetCropPieceMutationError = ErrorType<ErrorEnvelope>;
+
+export const getCropPieceUrl = () => {
+
+
+
+
+  return `/api/inspiration/crop-piece`
+}
+
+/**
+ * @summary Use AI to crop a single piece out of an outfit photo and cache the result
+ */
+export const cropPiece = async (cropPieceBody: CropPieceBody, options?: RequestInit): Promise<CropPiece200> => {
+
+  return customFetch<CropPiece200>(getCropPieceUrl(),
+  {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...options?.headers },
+    body: JSON.stringify(cropPieceBody)
+  }
+);}
+
+
+
+
+
+export const getCropPieceMutationOptions = <TError = ErrorType<ErrorEnvelope>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof cropPiece>>, TError,{data: BodyType<CropPieceBody>}, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof cropPiece>>, TError,{data: BodyType<CropPieceBody>}, TContext> => {
+
+const mutationKey = ['cropPiece'];
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof cropPiece>>, {data: BodyType<CropPieceBody>}> = (props) => {
+          const {data} = props ?? {};
+
+          return  cropPiece(data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type CropPieceMutationResult = NonNullable<Awaited<ReturnType<typeof cropPiece>>>
+    export type CropPieceMutationBody = BodyType<CropPieceBody>
+    export type CropPieceMutationError = ErrorType<ErrorEnvelope>
+
+    /**
+ * @summary Use AI to crop a single piece out of an outfit photo and cache the result
+ */
+export const useCropPiece = <TError = ErrorType<ErrorEnvelope>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof cropPiece>>, TError,{data: BodyType<CropPieceBody>}, TContext>, request?: SecondParameter<typeof customFetch>}
+ ): UseMutationResult<
+        Awaited<ReturnType<typeof cropPiece>>,
+        TError,
+        {data: BodyType<CropPieceBody>},
+        TContext
+      > => {
+      return useMutation(getCropPieceMutationOptions(options));
     }
 
 export const getDeleteInspirationUrl = (id: number,) => {

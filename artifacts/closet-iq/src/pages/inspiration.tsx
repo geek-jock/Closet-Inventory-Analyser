@@ -31,21 +31,25 @@ import {
   ExternalLink,
   X,
   AlertCircle,
+  ArrowLeft,
+  Plus,
+  RotateCcw,
 } from "lucide-react";
 import { useUpload } from "@/hooks/use-upload";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Input } from "@/components/ui/input";
-import { useQueryClient } from "@tanstack/react-query";
+import { useQueryClient, useQuery } from "@tanstack/react-query";
+import { cropPiece, generatePieceConcept, resetCropPiece } from "@workspace/api-client-react";
 import {
   getListInspirationsQueryKey,
   getGetStyleProfileQueryKey,
 } from "@workspace/api-client-react";
 
-// ── Helpers ───────────────────────────────────────────────────────────────────
-
+// ── Types ─────────────────────────────────────────────────────────────────────
 function getImageSrc(imageUrl: string): string {
   if (imageUrl.startsWith("http://") || imageUrl.startsWith("https://")) return imageUrl;
+  if (imageUrl.startsWith("data:")) return imageUrl;
   return `/api/storage/objects/${imageUrl}`;
 }
 
@@ -84,8 +88,6 @@ function TrendIcon({ trend }: { trend: string }) {
 }
 
 // ── RetryImage ────────────────────────────────────────────────────────────────
-// Retries loading a failed image up to 3 times with exponential backoff.
-
 interface RetryImageProps extends React.ImgHTMLAttributes<HTMLImageElement> {
   src: string;
   fallback?: React.ReactNode;
@@ -98,7 +100,6 @@ function RetryImage({ src, alt, className, fallback, ...props }: RetryImageProps
   const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const MAX_RETRIES = 3;
 
-  // Reset when src changes
   useEffect(() => {
     setAttempt(0);
     setBuster("");
@@ -111,7 +112,7 @@ function RetryImage({ src, alt, className, fallback, ...props }: RetryImageProps
       setFailed(true);
       return;
     }
-    const delay = 800 * Math.pow(2, attempt); // 800 ms, 1.6 s, 3.2 s
+    const delay = 800 * Math.pow(2, attempt);
     timerRef.current = setTimeout(() => {
       setAttempt((a) => a + 1);
       setBuster(`?_r=${attempt + 1}`);
@@ -126,12 +127,10 @@ function RetryImage({ src, alt, className, fallback, ...props }: RetryImageProps
     );
   }
 
-  const resolvedSrc = src + buster;
-
   return (
     <img
       {...props}
-      src={resolvedSrc}
+      src={src + buster}
       alt={alt}
       className={className}
       onError={handleError}
@@ -139,17 +138,24 @@ function RetryImage({ src, alt, className, fallback, ...props }: RetryImageProps
     />
   );
 }
-
-// ── Concept card ──────────────────────────────────────────────────────────────
-function ConceptCard({ node }: { node: StyleConceptNode }) {
+function ConceptCard({
+  node,
+  onClick,
+}: {
+  node: StyleConceptNode;
+  onClick: () => void;
+}) {
   return (
-    <div className="flex flex-col bg-card border border-border min-w-[140px] max-w-[160px] shrink-0 overflow-hidden">
+    <button
+      onClick={onClick}
+      className="flex flex-col bg-card border border-border overflow-hidden text-left hover:border-foreground/30 transition-colors group"
+    >
       {node.exampleImages && node.exampleImages.length > 0 ? (
         <div className="aspect-[3/2] bg-secondary overflow-hidden">
           <RetryImage
             src={getImageSrc(node.exampleImages[0])}
             alt={node.name}
-            className="w-full h-full object-cover"
+            className="w-full h-full object-cover transition-transform duration-300 group-hover:scale-[1.03]"
           />
         </div>
       ) : (
@@ -159,78 +165,111 @@ function ConceptCard({ node }: { node: StyleConceptNode }) {
       )}
       <div className="p-3 space-y-1.5">
         <div className="flex items-center justify-between gap-1">
-          <p className="text-xs font-medium text-foreground leading-tight truncate">{node.name}</p>
+          <p className="text-xs font-medium text-foreground leading-tight">{node.name}</p>
           <TrendIcon trend={node.trend} />
         </div>
         <p className="text-[10px] text-muted-foreground">
           {node.occurrenceCount} {node.occurrenceCount === 1 ? "save" : "saves"}
         </p>
       </div>
-    </div>
+    </button>
   );
 }
 
-// ── My Style section ──────────────────────────────────────────────────────────
-function MyStyleSection() {
-  const { data: profile, isLoading } = useGetStyleProfile();
-  const hasConcepts = profile && profile.concepts.length > 0;
-  const hasContexts = profile && profile.contexts.length > 0;
+function StyleDetailView({
+  node,
+  inspirations,
+  onBack,
+}: {
+  node: StyleConceptNode;
+  inspirations: InspirationItem[];
+  onBack: () => void;
+}) {
+  const [selectedInspiration, setSelectedInspiration] = useState<InspirationItem | null>(null);
+  const qc = useQueryClient();
 
-  if (isLoading) {
-    return (
-      <div className="space-y-4">
-        <h2 className="text-xl font-serif text-foreground">My Style</h2>
-        <div className="flex gap-3 overflow-x-auto pb-2">
-          {[1, 2, 3].map((i) => (
-            <div key={i} className="min-w-[140px] border border-border">
-              <Skeleton className="aspect-[3/2] rounded-none" />
-              <div className="p-3 space-y-1.5">
-                <Skeleton className="h-3 w-20 rounded-none" />
-                <Skeleton className="h-2 w-10 rounded-none" />
-              </div>
-            </div>
-          ))}
-        </div>
-      </div>
-    );
-  }
+  // Filter pins whose styleDescriptors include this concept's name (case-insensitive)
+  const matchingPins = inspirations.filter((ins) =>
+    ins.styleDescriptors?.some(
+      (d) => d.toLowerCase() === node.name.toLowerCase()
+    )
+  );
 
-  if (!hasConcepts && !hasContexts) return null;
+  const handleDelete = () => {
+    qc.invalidateQueries({ queryKey: getListInspirationsQueryKey() });
+  };
 
   return (
-    <div className="space-y-6">
-      {hasConcepts && (
-        <div className="space-y-3">
-          <div className="flex items-baseline justify-between">
-            <h2 className="text-xl font-serif text-foreground">My Style</h2>
-            <p className="text-xs text-muted-foreground">Derived from your inspirations</p>
-          </div>
-          <div className="flex gap-3 overflow-x-auto pb-2 -mx-4 px-4 md:mx-0 md:px-0">
-            {profile.concepts.map((node) => (
-              <ConceptCard key={node.id} node={node} />
-            ))}
+    <div className="space-y-6 animate-in fade-in slide-in-from-right-4 duration-300">
+      {/* Back button */}
+      <button
+        onClick={onBack}
+        className="flex items-center gap-1.5 text-sm text-muted-foreground hover:text-foreground transition-colors"
+      >
+        <ArrowLeft className="w-4 h-4" />
+        All styles
+      </button>
+
+      {/* Style header */}
+      <div className="space-y-4">
+        <div className="flex items-start gap-4">
+          {node.exampleImages && node.exampleImages.length > 0 && (
+            <div className="w-20 aspect-[3/2] bg-secondary overflow-hidden border border-border shrink-0">
+              <RetryImage
+                src={getImageSrc(node.exampleImages[0])}
+                alt={node.name}
+                className="w-full h-full object-cover"
+              />
+            </div>
+          )}
+          <div className="flex-1 min-w-0 space-y-2">
+            <div className="flex items-center gap-2">
+              <h2 className="text-2xl font-serif text-foreground">{node.name}</h2>
+              <TrendIcon trend={node.trend} />
+            </div>
+            <p className="text-xs text-muted-foreground">
+              {node.occurrenceCount} {node.occurrenceCount === 1 ? "save" : "saves"}
+            </p>
           </div>
         </div>
-      )}
-      {hasContexts && (
-        <div className="space-y-3">
-          <h3 className="text-sm font-medium text-foreground uppercase tracking-wider">Occasions</h3>
-          <div className="flex flex-wrap gap-2">
-            {profile.contexts.map((node) => (
-              <div key={node.id} className="flex items-center gap-1.5 px-3 py-1.5 bg-secondary border border-border/50">
-                <span className="text-xs text-foreground">{node.name}</span>
-                <TrendIcon trend={node.trend} />
-                <span className="text-[10px] text-muted-foreground">{node.occurrenceCount}</span>
-              </div>
+      </div>
+
+      {/* Pins for this style */}
+      <div className="space-y-3">
+        <h3 className="text-sm font-medium text-foreground uppercase tracking-wider text-[11px] text-muted-foreground">
+          Saved pins with this style
+        </h3>
+        {matchingPins.length === 0 ? (
+          <div className="py-10 text-center border border-border bg-card/30">
+            <Sparkles className="w-8 h-8 text-muted-foreground/30 mx-auto mb-3" strokeWidth={1} />
+            <p className="text-sm text-muted-foreground">No saved pins matched to this style yet.</p>
+          </div>
+        ) : (
+          <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-2">
+            {matchingPins.map((ins) => (
+              <InspirationTile
+                key={ins.id}
+                inspiration={ins}
+                onClick={() => setSelectedInspiration(ins)}
+              />
             ))}
           </div>
-        </div>
+        )}
+      </div>
+
+      {selectedInspiration && (
+        <InspirationDetailModal
+          inspiration={selectedInspiration}
+          onClose={() => setSelectedInspiration(null)}
+          onDelete={(id) => {
+            handleDelete();
+            setSelectedInspiration(null);
+          }}
+        />
       )}
     </div>
   );
 }
-
-// ── Analysis result panel ─────────────────────────────────────────────────────
 function AnalysisResultPanel({
   result,
   imageUrl,
@@ -394,12 +433,10 @@ function AnalysisResultPanel({
     </div>
   );
 }
-
-// ── Inspiration detail modal ───────────────────────────────────────────────────
 type InspirationItem = InspirationReference & {
+  imageBroken?: boolean;
   recreatedItems?: Array<{ wardrobeItemId: number; role: string; wardrobeItem?: any }>;
 };
-
 function InspirationDetailModal({
   inspiration,
   onClose,
@@ -418,14 +455,12 @@ function InspirationDetailModal({
   const board = inspiration.boardSummary as any;
   const isShoppingType = inspiration.sourceType === "shopping";
 
-  // Close on Escape
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") onClose(); };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, [onClose]);
 
-  // Lock scroll
   useEffect(() => {
     const prev = document.body.style.overflow;
     document.body.style.overflow = "hidden";
@@ -450,13 +485,7 @@ function InspirationDetailModal({
       aria-modal="true"
       role="dialog"
     >
-      {/* Backdrop */}
-      <div
-        className="absolute inset-0 bg-background/80 backdrop-blur-sm"
-        onClick={onClose}
-      />
-
-      {/* Panel */}
+      <div className="absolute inset-0 bg-background/80 backdrop-blur-sm" onClick={onClose} />
       <div className="relative z-10 w-full sm:max-w-2xl max-h-[92dvh] sm:max-h-[85dvh] overflow-y-auto bg-card border border-border shadow-2xl animate-in fade-in slide-in-from-bottom-4 sm:slide-in-from-bottom-0 sm:zoom-in-95 duration-200">
         {/* Close + actions bar */}
         <div className="sticky top-0 z-10 flex items-center justify-between px-4 py-3 border-b border-border bg-card">
@@ -500,7 +529,6 @@ function InspirationDetailModal({
 
         {/* Body */}
         <div className="flex flex-col sm:flex-row gap-0">
-          {/* Image */}
           <div className="sm:w-2/5 shrink-0">
             <div className="aspect-[3/4] bg-secondary overflow-hidden">
               {inspiration.imageBroken ? (
@@ -508,9 +536,7 @@ function InspirationDetailModal({
                   <AlertCircle className="w-8 h-8 shrink-0" strokeWidth={1} />
                   <p className="text-xs text-muted-foreground/60 leading-snug">
                     Image could not be loaded.<br />
-                    {inspiration.sourceUrl && (
-                      <span>Try opening the original source.</span>
-                    )}
+                    {inspiration.sourceUrl && <span>Try opening the original source.</span>}
                   </p>
                 </div>
               ) : (
@@ -523,9 +549,7 @@ function InspirationDetailModal({
             </div>
           </div>
 
-          {/* Details */}
           <div className="flex-1 p-5 space-y-5 min-w-0">
-            {/* Style tags */}
             {inspiration.styleDescriptors && inspiration.styleDescriptors.length > 0 && (
               <div className="space-y-2">
                 <h3 className="text-[10px] uppercase tracking-wider text-muted-foreground">Aesthetic</h3>
@@ -539,7 +563,6 @@ function InspirationDetailModal({
               </div>
             )}
 
-            {/* Shopping */}
             {isShoppingType && shopping && (
               <div className="space-y-3">
                 {(shopping.brand || shopping.productName) && (
@@ -570,7 +593,6 @@ function InspirationDetailModal({
               </div>
             )}
 
-            {/* Board */}
             {board && (
               <div className="space-y-3">
                 <p className="text-xs text-muted-foreground">{board.analysedCount} pins analysed from board</p>
@@ -589,7 +611,6 @@ function InspirationDetailModal({
               </div>
             )}
 
-            {/* Outfit */}
             {!isShoppingType && !board && (
               <>
                 {inspiration.analysisExplanation && (
@@ -648,7 +669,7 @@ function InspirationDetailModal({
   );
 }
 
-// ── Inspiration tile (small grid item) ────────────────────────────────────────
+// ── Inspiration tile ───────────────────────────────────────────────────────────
 function InspirationTile({
   inspiration,
   onClick,
@@ -658,7 +679,6 @@ function InspirationTile({
 }) {
   return (
     <div className="group relative aspect-[3/4] bg-secondary overflow-hidden cursor-pointer border border-border/40 hover:border-border transition-colors">
-      {/* Image */}
       {inspiration.imageBroken ? (
         <div className="w-full h-full flex flex-col items-center justify-center gap-2 bg-secondary text-muted-foreground/40 px-3 text-center" onClick={onClick}>
           <AlertCircle className="w-5 h-5 shrink-0" strokeWidth={1.5} />
@@ -673,14 +693,12 @@ function InspirationTile({
         />
       )}
 
-      {/* Source badge — top left */}
       {inspiration.sourceType && inspiration.sourceType !== "upload" && (
         <div className="absolute top-2 left-2 pointer-events-none">
           <SourceBadge sourceType={inspiration.sourceType} />
         </div>
       )}
 
-      {/* External link — top right (only when sourceUrl present) */}
       {inspiration.sourceUrl && (
         <a
           href={inspiration.sourceUrl}
@@ -694,7 +712,6 @@ function InspirationTile({
         </a>
       )}
 
-      {/* Style tags — bottom overlay on hover */}
       {inspiration.styleDescriptors && inspiration.styleDescriptors.length > 0 && (
         <div className="absolute bottom-0 inset-x-0 bg-gradient-to-t from-background/90 to-transparent px-2 pt-6 pb-2 translate-y-1 opacity-0 group-hover:opacity-100 group-hover:translate-y-0 transition-all duration-200 pointer-events-none">
           <div className="flex flex-wrap gap-1">
@@ -707,7 +724,6 @@ function InspirationTile({
         </div>
       )}
 
-      {/* Click target overlay */}
       <button
         className="absolute inset-0 w-full h-full"
         onClick={onClick}
@@ -863,7 +879,6 @@ function BoardImportProgress({
   const hasSkipped = isDone && job.skipped > 0;
   const allSaved = isDone && job.skipped === 0;
 
-  // Auto-dismiss only when everything was saved — hold open if there were failures
   useEffect(() => {
     if (!allSaved) return;
     const t = setTimeout(onDone, 2000);
@@ -875,11 +890,7 @@ function BoardImportProgress({
       <div className="flex items-center gap-3">
         {job.firstImageUrl && (
           <div className="w-12 h-16 bg-secondary shrink-0 overflow-hidden border border-border">
-            <RetryImage
-              src={getImageSrc(job.firstImageUrl)}
-              alt="Board"
-              className="w-full h-full object-cover"
-            />
+            <RetryImage src={getImageSrc(job.firstImageUrl)} alt="Board" className="w-full h-full object-cover" />
           </div>
         )}
         <div className="flex-1 min-w-0">
@@ -893,21 +904,17 @@ function BoardImportProgress({
               {job.processed}/{job.total}
             </span>
           </div>
-
-          {/* Progress bar */}
           <div className="h-1 bg-secondary w-full overflow-hidden">
             <div
               className={`h-full transition-all duration-500 ${hasSkipped ? "bg-amber-400" : "bg-foreground"}`}
               style={{ width: `${isDone ? 100 : pct}%` }}
             />
           </div>
-
           {!isDone && (
             <p className="text-[10px] text-muted-foreground mt-1.5">
               Each pin is analysed individually — this may take a minute.
             </p>
           )}
-
           {hasSkipped && (
             <p className="text-[10px] text-amber-600 mt-1.5">
               Some pins couldn't be analysed. Retry to attempt them again — already-saved pins won't be duplicated.
@@ -915,8 +922,6 @@ function BoardImportProgress({
           )}
         </div>
       </div>
-
-      {/* QC action row */}
       {isDone && (
         <div className="flex items-center gap-2 pt-1">
           {hasSkipped && (
@@ -1012,13 +1017,59 @@ function UrlInputBar({
     </div>
   );
 }
-
-// ── Main page ─────────────────────────────────────────────────────────────────
 export default function InspirationPage() {
+  // ── Tab state with hash sync ───────────────────────────────────────────────
+  const getTabFromHash = (): TabId => {
+    const hash = window.location.hash.replace("#", "");
+    return (["styles", "saves", "pieces", "add"] as TabId[]).includes(hash as TabId)
+      ? (hash as TabId)
+      : "styles";
+  };
+
+  const [activeTab, setActiveTab] = useState<TabId>(getTabFromHash);
+  // ID of an inspiration to auto-open when navigating from the Pieces tab
+  const [preOpenSaveId, setPreOpenSaveId] = useState<number | undefined>();
+
+  // Sync hash → state
+  useEffect(() => {
+    const onHashChange = () => setActiveTab(getTabFromHash());
+    window.addEventListener("hashchange", onHashChange);
+    return () => window.removeEventListener("hashchange", onHashChange);
+  }, []);
+
+  // Sync state → hash
+  useEffect(() => {
+    const current = window.location.hash.replace("#", "");
+    if (current !== activeTab) {
+      window.history.replaceState(null, "", `#${activeTab}`);
+    }
+  }, [activeTab]);
+
+  const handleTabChange = (tab: TabId) => {
+    setActiveTab(tab);
+    window.history.replaceState(null, "", `#${tab}`);
+  };
+
+  // ── Scroll position memory ─────────────────────────────────────────────────
+  const scrollPositions = useRef<Partial<Record<TabId, number>>>({});
+  const prevTabRef = useRef<TabId>(activeTab);
+
+  useEffect(() => {
+    const prev = prevTabRef.current;
+    if (prev !== activeTab) {
+      const scrollEl = document.querySelector("main");
+      if (scrollEl) scrollPositions.current[prev] = scrollEl.scrollTop;
+      prevTabRef.current = activeTab;
+      const saved = scrollPositions.current[activeTab] ?? 0;
+      const scrollEl2 = document.querySelector("main");
+      if (scrollEl2) scrollEl2.scrollTop = saved;
+    }
+  }, [activeTab]);
+
+  // ── Data fetching ──────────────────────────────────────────────────────────
   const [isAnalyzing, setIsAnalyzing] = useState(false);
   const [latestResult, setLatestResult] = useState<PinterestAnalysisResult | UrlAnalysisResult | null>(null);
   const [latestImageUrl, setLatestImageUrl] = useState<string | null>(null);
-  const [selectedInspiration, setSelectedInspiration] = useState<InspirationItem | null>(null);
   const [boardJob, setBoardJob] = useState<BoardJobState | null>(null);
   const pollRef = useRef<ReturnType<typeof setInterval> | null>(null);
 
@@ -1030,10 +1081,9 @@ export default function InspirationPage() {
 
   const { data: inspirations, isLoading } = useListInspirations();
 
-  const brokenCount = inspirations?.filter((i) => i.imageBroken).length ?? 0;
+  // ── Silently repair broken images after load ───────────────────────────────
+  const brokenCount = inspirations?.filter((i) => (i as InspirationItem).imageBroken).length ?? 0;
 
-  // Silently repair broken images shortly after the list loads — no user action needed.
-  // Guard with isPending/isSuccess so we only fire once per page load.
   useEffect(() => {
     if (brokenCount === 0 || repairMutation.isPending || repairMutation.isSuccess) return;
     const t = setTimeout(() => {
@@ -1046,7 +1096,7 @@ export default function InspirationPage() {
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [brokenCount]);
 
-  // ── Board job polling ──────────────────────────────────────────────────────
+  // ── Board polling ──────────────────────────────────────────────────────────
   const stopPolling = useCallback(() => {
     if (pollRef.current) {
       clearInterval(pollRef.current);
@@ -1083,7 +1133,6 @@ export default function InspirationPage() {
     e.target.value = "";
     setLatestResult(null);
     setLatestImageUrl(null);
-
     try {
       setIsAnalyzing(true);
       const path = await uploadFile(file);
@@ -1107,13 +1156,11 @@ export default function InspirationPage() {
     } catch (err) {
       console.error("Board retry failed:", err);
     }
-  // handleUrlResult is stable (defined below in same scope; no deps change it)
-  // eslint-disable-next-line react-hooks/exhaustive-deps
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [urlAnalyzeMutation]);
 
   const handleUrlResult = (result: UrlAnalysisResult) => {
     if ((result as any).jobId) {
-      // Board import — show progress bar and start polling
       const jobId = (result as any).jobId as string;
       setBoardJob({
         jobId,
@@ -1137,126 +1184,924 @@ export default function InspirationPage() {
   };
 
   const isBusy = isUploading || isAnalyzing;
-  const hasHistory = !isLoading && inspirations && inspirations.length > 0;
+  const inspirationItems = (inspirations ?? []) as InspirationItem[];
 
   return (
-    <div className="space-y-10 animate-in fade-in duration-500 pb-20">
+    <div className="animate-in fade-in duration-500 pb-20">
       {/* Header */}
-      <div className="space-y-1">
+      <div className="space-y-1 mb-4">
         <h1 className="text-3xl font-serif text-foreground">Inspiration.</h1>
         <p className="text-muted-foreground font-light">
           Upload looks or paste URLs — your style profile builds itself.
         </p>
       </div>
 
-      {/* Add inspiration */}
-      <div className="space-y-3">
-        <div className="relative border border-dashed border-border bg-card/50 overflow-hidden hover:bg-secondary/30 transition-colors group">
-          <input
-            type="file"
-            className="absolute inset-0 w-full h-full opacity-0 cursor-pointer z-10"
-            accept="image/*"
-            onChange={handleUpload}
-            disabled={isBusy}
+      {/* Tab bar */}
+      <TabBar active={activeTab} onChange={handleTabChange} />
+
+      {/* Tab content */}
+      <div className="mt-6">
+        {activeTab === "styles" && (
+          <StylesTab inspirations={inspirationItems} />
+        )}
+
+        {activeTab === "saves" && (
+          <SavesTab
+            inspirations={inspirationItems}
+            isLoading={isLoading}
+            onDelete={handleDelete}
+            initialOpenId={preOpenSaveId}
           />
-          <div className="flex flex-col items-center justify-center py-10 text-center px-4">
-            <div className={`w-12 h-12 rounded-full bg-secondary flex items-center justify-center mb-3 transition-transform ${isBusy ? "" : "group-hover:scale-110"}`}>
-              {isBusy ? (
-                <Sparkles className="w-5 h-5 text-foreground animate-pulse" />
-              ) : (
-                <Upload className="w-5 h-5 text-foreground" />
-              )}
-            </div>
-            <h3 className="font-medium text-foreground text-sm mb-1">
-              {isUploading ? "Uploading…" : isAnalyzing ? "Analysing…" : "Drop an image"}
-            </h3>
-            <p className="text-muted-foreground font-light text-xs max-w-xs">
-              {isBusy ? "Finding matches and updating your style profile…" : "Screenshot, editorial, or any outfit photo."}
-            </p>
+        )}
+
+        {activeTab === "pieces" && (
+          <PiecesTab
+            inspirations={inspirationItems}
+            isLoading={isLoading}
+            onViewOutfit={(id) => {
+              setPreOpenSaveId(id);
+              handleTabChange("saves");
+            }}
+          />
+        )}
+
+        {activeTab === "add" && (
+          <div className="space-y-6">
+            {/* Failed import pins — shown first so users can retry before adding more */}
+            <FailedImportsSection />
+            <AddTab
+              isBusy={isBusy}
+              isUploading={isUploading}
+              isAnalyzing={isAnalyzing}
+              onUpload={handleUpload}
+              onUrlResult={handleUrlResult}
+              boardJob={boardJob}
+              onBoardDone={() => setBoardJob(null)}
+              onBoardRetry={handleRetryBoard}
+              latestResult={latestResult}
+              latestImageUrl={latestImageUrl}
+            />
           </div>
-        </div>
-
-        <div className="flex items-center gap-3">
-          <div className="flex-1 h-px bg-border" />
-          <span className="text-xs text-muted-foreground uppercase tracking-wider">or paste a URL</span>
-          <div className="flex-1 h-px bg-border" />
-        </div>
-
-        <UrlInputBar onResult={handleUrlResult} disabled={isBusy} />
-
-        <p className="text-[10px] text-muted-foreground">
-          Supports: Pinterest pins & boards · Instagram posts · TikTok videos · Shopping links (ASOS, Zara, Net-a-Porter…)
-        </p>
+        )}
       </div>
 
-      {/* Failed import pins — persistent across sessions */}
-      <FailedImportsSection />
+      {/* Floating + button (visible on all tabs except Add) */}
+      {activeTab !== "add" && (
+        <button
+          onClick={() => handleTabChange("add")}
+          className="fixed bottom-24 right-6 md:bottom-8 md:right-8 w-12 h-12 bg-foreground text-background flex items-center justify-center shadow-lg hover:bg-foreground/90 transition-colors z-30"
+          title="Add inspiration"
+          aria-label="Add inspiration"
+        >
+          <Plus className="w-5 h-5" />
+        </button>
+      )}
+    </div>
+  );
+}
+
+type TabId = "styles" | "saves" | "pieces" | "add";
+
+function PieceDetailModal({
+  piece,
+  sourceInspirations,
+  onClose,
+  onReject,
+  onViewOutfit,
+}: {
+  piece: PieceEntry;
+  sourceInspirations: InspirationItem[];
+  onClose: () => void;
+  onReject: () => void;
+  onViewOutfit: (id: number) => void;
+}) {
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") onClose(); };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [onClose]);
+
+  useEffect(() => {
+    const prev = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    return () => { document.body.style.overflow = prev; };
+  }, []);
+
+  // Use AI-extracted image as hero (served from cache — same key as PieceTile)
+  const cleanImage = piece.inWardrobe && piece.wardrobeImageUrl ? piece.wardrobeImageUrl : null;
+  const needsCrop = !cleanImage && piece.sourceImageUrls.length > 0;
+  const cropSourceUrl = piece.sourceImageUrls[0] ?? "";
+  const cropQuery = useQuery({
+    queryKey: ["piece-crop", cropSourceUrl, piece.label.toLowerCase()],
+    queryFn: () => cropPiece({ imageUrl: cropSourceUrl, pieceLabel: piece.label }),
+    enabled: needsCrop,
+    retry: false,
+    staleTime: Infinity,
+    gcTime: Infinity,
+  });
+  const heroImage = cleanImage ?? cropQuery.data?.dataUrl ?? (piece.sourceImageUrls[0] ?? null);
+
+  return createPortal(
+    <div
+      className="fixed inset-0 z-50 bg-black/60 flex items-end sm:items-center justify-center p-0 sm:p-8 animate-in fade-in duration-150"
+      onClick={onClose}
+    >
+      <div
+        className="bg-white w-full sm:max-w-sm max-h-[96dvh] overflow-y-auto animate-in slide-in-from-bottom-6 sm:slide-in-from-bottom-0 duration-250"
+        onClick={(e) => e.stopPropagation()}
+      >
+        {/* Hero image — AI-extracted product shot (served from cache) */}
+        <div className="relative aspect-[4/5] bg-[#f5f5f5] overflow-hidden">
+          {heroImage ? (
+            <RetryImage
+              src={getImageSrc(heroImage)}
+              alt={piece.label}
+              className="absolute inset-0 w-full h-full object-cover"
+            />
+          ) : cropQuery.isLoading && cropSourceUrl ? (
+            <img
+              src={cropSourceUrl}
+              alt=""
+              aria-hidden
+              referrerPolicy="no-referrer"
+              className="absolute inset-0 w-full h-full object-cover blur-sm brightness-75"
+            />
+          ) : (
+            <div className="absolute inset-0 flex items-center justify-center">
+              <span className="text-7xl font-serif text-black/10 uppercase select-none">
+                {piece.label.charAt(0)}
+              </span>
+            </div>
+          )}
+
+          {/* Status badge — top left */}
+          <div className="absolute top-0 left-0">
+            <span className="block text-[9px] font-semibold uppercase tracking-[0.18em] px-3 py-2 bg-[#1a1a1a] text-white">
+              {piece.inWardrobe ? "In wardrobe" : "Want list"}
+            </span>
+          </div>
+
+          {/* Close button — top right */}
+          <button
+            onClick={onClose}
+            className="absolute top-0 right-0 w-10 h-10 bg-[#1a1a1a] flex items-center justify-center text-white hover:bg-black transition-colors"
+            aria-label="Close"
+          >
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+
+        {/* Details */}
+        <div className="px-5 pt-4 pb-6 space-y-4 bg-white">
+          <div className="border-b border-black/8 pb-3">
+            <h2 className="text-base font-medium text-black capitalize leading-snug tracking-wide">
+              {piece.label}
+            </h2>
+            {piece.sourceCount > 0 && (
+              <p className="text-[10px] text-black/40 uppercase tracking-widest mt-1">
+                Spotted in {piece.sourceCount} look{piece.sourceCount !== 1 ? "s" : ""}
+              </p>
+            )}
+          </div>
+
+          {/* Source outfits — tapping navigates to the Saves tab and opens that outfit */}
+          {sourceInspirations.length > 0 && (
+            <div>
+              <p className="text-[9px] font-semibold uppercase tracking-[0.15em] text-black/40 mb-2">
+                Seen in
+              </p>
+              <div className="flex gap-1.5 overflow-x-auto pb-1">
+                {sourceInspirations.slice(0, 8).map((ins) => (
+                  <button
+                    key={ins.id}
+                    onClick={() => { onClose(); onViewOutfit(ins.id); }}
+                    className="w-16 h-16 shrink-0 bg-[#f5f5f5] overflow-hidden relative group/thumb"
+                    title="Open outfit"
+                  >
+                    <RetryImage
+                      src={getImageSrc(ins.imageUrl)}
+                      alt="Source outfit"
+                      className="w-full h-full object-cover transition-transform duration-300 group-hover/thumb:scale-105"
+                    />
+                    {/* Overlay hint */}
+                    <div className="absolute inset-0 bg-black/0 group-hover/thumb:bg-black/20 transition-colors flex items-center justify-center">
+                      <ArrowLeft className="w-3 h-3 text-white opacity-0 group-hover/thumb:opacity-100 rotate-180 transition-opacity" />
+                    </div>
+                  </button>
+                ))}
+              </div>
+              <p className="text-[8px] text-black/30 mt-1.5 tracking-wider">Tap to open outfit</p>
+            </div>
+          )}
+
+          {/* Wardrobe confirmation */}
+          {piece.inWardrobe && piece.wardrobeImageUrl && (
+            <div className="flex items-center gap-3 bg-[#f9f9f9] px-3 py-2.5">
+              <div className="w-10 h-10 bg-[#efefef] overflow-hidden shrink-0">
+                <RetryImage
+                  src={getImageSrc(piece.wardrobeImageUrl)}
+                  alt={piece.label}
+                  className="w-full h-full object-cover"
+                />
+              </div>
+              <div className="flex-1 min-w-0">
+                <p className="text-[10px] font-semibold uppercase tracking-wider text-black/60 capitalize truncate">
+                  {piece.label}
+                </p>
+                <p className="text-[9px] text-black/40 uppercase tracking-widest">In your wardrobe</p>
+              </div>
+              <CheckCircle2 className="w-4 h-4 text-emerald-500 shrink-0" />
+            </div>
+          )}
+
+          {/* Not for me */}
+          <button
+            onClick={onReject}
+            className="w-full flex items-center justify-center gap-2 py-2.5 border border-black/10 text-[10px] font-semibold uppercase tracking-widest text-black/40 hover:text-black hover:border-black/30 transition-colors"
+          >
+            <X className="w-3 h-3" />
+            Not for me
+          </button>
+        </div>
+      </div>
+    </div>,
+    document.body,
+  );
+}
+
+function TabBar({
+  active,
+  onChange,
+}: {
+  active: TabId;
+  onChange: (tab: TabId) => void;
+}) {
+  return (
+    <div className="flex border-b border-border">
+      {TABS.map((tab) => (
+        <button
+          key={tab.id}
+          onClick={() => onChange(tab.id)}
+          className={`relative px-4 py-3 text-sm font-medium transition-colors ${
+            active === tab.id
+              ? "text-foreground"
+              : "text-muted-foreground hover:text-foreground"
+          }`}
+        >
+          {tab.label}
+          {active === tab.id && (
+            <span className="absolute bottom-0 left-0 right-0 h-0.5 bg-foreground" />
+          )}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+const TABS: { id: TabId; label: string }[] = [
+  { id: "styles", label: "Styles" },
+  { id: "saves", label: "Saves" },
+  { id: "pieces", label: "Pieces" },
+  { id: "add", label: "Add" },
+];
+
+function AddTab({
+  isBusy,
+  isUploading,
+  isAnalyzing,
+  onUpload,
+  onUrlResult,
+  boardJob,
+  onBoardDone,
+  onBoardRetry,
+  latestResult,
+  latestImageUrl,
+}: {
+  isBusy: boolean;
+  isUploading: boolean;
+  isAnalyzing: boolean;
+  onUpload: (e: React.ChangeEvent<HTMLInputElement>) => void;
+  onUrlResult: (result: UrlAnalysisResult) => void;
+  boardJob: BoardJobState | null;
+  onBoardDone: () => void;
+  onBoardRetry: (boardUrl: string) => void;
+  latestResult: PinterestAnalysisResult | UrlAnalysisResult | null;
+  latestImageUrl: string | null;
+}) {
+  return (
+    <div className="space-y-6">
+      {/* Upload zone */}
+      <div className="relative border border-dashed border-border bg-card/50 overflow-hidden hover:bg-secondary/30 transition-colors group">
+        <input
+          type="file"
+          className="absolute inset-0 w-full h-full opacity-0 cursor-pointer z-10"
+          accept="image/*"
+          onChange={onUpload}
+          disabled={isBusy}
+        />
+        <div className="flex flex-col items-center justify-center py-10 text-center px-4">
+          <div className={`w-12 h-12 rounded-full bg-secondary flex items-center justify-center mb-3 transition-transform ${isBusy ? "" : "group-hover:scale-110"}`}>
+            {isBusy ? (
+              <Sparkles className="w-5 h-5 text-foreground animate-pulse" />
+            ) : (
+              <Upload className="w-5 h-5 text-foreground" />
+            )}
+          </div>
+          <h3 className="font-medium text-foreground text-sm mb-1">
+            {isUploading ? "Uploading…" : isAnalyzing ? "Analysing…" : "Drop an image"}
+          </h3>
+          <p className="text-muted-foreground font-light text-xs max-w-xs">
+            {isBusy ? "Finding matches and updating your style profile…" : "Screenshot, editorial, or any outfit photo."}
+          </p>
+        </div>
+      </div>
+
+      <div className="flex items-center gap-3">
+        <div className="flex-1 h-px bg-border" />
+        <span className="text-xs text-muted-foreground uppercase tracking-wider">or paste a URL</span>
+        <div className="flex-1 h-px bg-border" />
+      </div>
+
+      <UrlInputBar onResult={onUrlResult} disabled={isBusy} />
+
+      <p className="text-[10px] text-muted-foreground">
+        Supports: Pinterest pins &amp; boards · Instagram posts · TikTok videos · Shopping links (ASOS, Zara, Net-a-Porter…)
+      </p>
 
       {/* Board import progress */}
       {boardJob && (
         <BoardImportProgress
           job={boardJob}
-          onDone={() => setBoardJob(null)}
-          onRetry={handleRetryBoard}
+          onDone={onBoardDone}
+          onRetry={onBoardRetry}
         />
       )}
 
-      {/* Latest analysis result (single pins / uploads / shopping) */}
+      {/* Latest analysis result */}
       {latestResult && latestImageUrl && (
         <AnalysisResultPanel result={latestResult} imageUrl={latestImageUrl} />
       )}
+    </div>
+  );
+}
 
-      {/* My Style */}
-      <MyStyleSection />
+function StylesTab({
+  inspirations,
+}: {
+  inspirations: InspirationItem[];
+}) {
+  const { data: profile, isLoading } = useGetStyleProfile();
+  const [selectedConcept, setSelectedConcept] = useState<StyleConceptNode | null>(null);
 
-      {/* Saved inspirations — tile grid */}
-      {(hasHistory || isLoading) && (
-        <div className="space-y-4">
-          <h2 className="text-xl font-serif text-foreground border-b border-border pb-2">
-            Saved Inspirations
-          </h2>
+  if (selectedConcept) {
+    return (
+      <StyleDetailView
+        node={selectedConcept}
+        inspirations={inspirations}
+        onBack={() => setSelectedConcept(null)}
+      />
+    );
+  }
 
-          {isLoading ? (
-            <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-2">
-              {[1, 2, 3, 4, 5, 6].map((i) => (
-                <Skeleton key={i} className="aspect-[3/4] rounded-none" />
-              ))}
+  if (isLoading) {
+    return (
+      <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-3">
+        {[1, 2, 3, 4, 5, 6].map((i) => (
+          <div key={i} className="border border-border">
+            <Skeleton className="aspect-[3/2] rounded-none" />
+            <div className="p-3 space-y-1.5">
+              <Skeleton className="h-3 w-20 rounded-none" />
+              <Skeleton className="h-2 w-10 rounded-none" />
             </div>
-          ) : (
-            <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-2">
-              {inspirations?.map((ins) => (
-                <InspirationTile
-                  key={ins.id}
-                  inspiration={ins as InspirationItem}
-                  onClick={() => setSelectedInspiration(ins as InspirationItem)}
-                />
-              ))}
+          </div>
+        ))}
+      </div>
+    );
+  }
+
+  const concepts = profile?.concepts ?? [];
+  const contexts = profile?.contexts ?? [];
+
+  if (concepts.length === 0 && contexts.length === 0) {
+    return (
+      <div className="py-16 text-center border border-border bg-card/30">
+        <Sparkles className="w-10 h-10 text-muted-foreground/30 mx-auto mb-4" strokeWidth={1} />
+        <p className="text-muted-foreground font-light">No style concepts yet.</p>
+        <p className="text-sm text-muted-foreground mt-1">
+          Add inspirations and your style profile will build itself.
+        </p>
+      </div>
+    );
+  }
+
+  return (
+    <div className="space-y-8">
+      {concepts.length > 0 && (
+        <div className="space-y-3">
+          <p className="text-xs text-muted-foreground">Derived from your inspirations — tap a style to explore it.</p>
+          <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-3">
+            {concepts.map((node) => (
+              <ConceptCard
+                key={node.id}
+                node={node}
+                onClick={() => setSelectedConcept(node)}
+              />
+            ))}
+          </div>
+        </div>
+      )}
+
+      {contexts.length > 0 && (
+        <div className="space-y-3">
+          <h3 className="text-[11px] font-medium text-muted-foreground uppercase tracking-wider">Occasions</h3>
+          <div className="flex flex-wrap gap-2">
+            {contexts.map((node) => (
+              <div key={node.id} className="flex items-center gap-1.5 px-3 py-1.5 bg-secondary border border-border/50">
+                <span className="text-xs text-foreground">{node.name}</span>
+                <TrendIcon trend={node.trend} />
+                <span className="text-[10px] text-muted-foreground">{node.occurrenceCount}</span>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+const REJECTED_PIECES_KEY = "closet-iq-rejected-pieces";
+
+function loadRejected(): Set<string> {
+  try {
+    const raw = localStorage.getItem(REJECTED_PIECES_KEY);
+    return new Set(raw ? (JSON.parse(raw) as string[]) : []);
+  } catch {
+    return new Set();
+  }
+}
+
+function saveRejected(set: Set<string>) {
+  try {
+    localStorage.setItem(REJECTED_PIECES_KEY, JSON.stringify([...set]));
+  } catch { /* ignore */ }
+}
+
+function PiecesTab({
+  inspirations,
+  isLoading,
+  onViewOutfit,
+}: {
+  inspirations: InspirationItem[];
+  isLoading: boolean;
+  onViewOutfit: (id: number) => void;
+}) {
+  const [selected, setSelected] = useState<PieceEntry | null>(null);
+  const [rejectedLabels, setRejectedLabels] = useState<Set<string>>(loadRejected);
+  const [showRejected, setShowRejected] = useState(false);
+
+  const rejectPiece = (label: string) => {
+    setRejectedLabels((prev) => {
+      const next = new Set(prev);
+      next.add(label.toLowerCase().trim());
+      saveRejected(next);
+      return next;
+    });
+    setSelected(null);
+  };
+
+  const restorePiece = (label: string) => {
+    setRejectedLabels((prev) => {
+      const next = new Set(prev);
+      next.delete(label.toLowerCase().trim());
+      saveRejected(next);
+      return next;
+    });
+  };
+
+  if (isLoading) {
+    return (
+      <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-2">
+        {[1, 2, 3, 4, 5, 6, 7, 8].map((i) => (
+          <Skeleton key={i} className="aspect-[3/4] rounded-none" />
+        ))}
+      </div>
+    );
+  }
+
+  // ── Aggregate pieces from all inspirations ──────────────────────────────────
+  const piecesMap = new Map<string, PieceEntry>();
+
+  for (const ins of inspirations) {
+    // Shopping URLs: the imageUrl IS the product shot (e.g. shoes on white bg).
+    // Missing pieces on that pin are *complementary* items — they don't appear in
+    // the product photo, so we must NOT use it as their extraction source.
+    const isShopping = ins.sourceType === "shopping";
+    const pinImageUrl = isShopping ? null : ins.imageUrl;
+    const insId = ins.id;
+
+    // Missing pieces — use the lifestyle/outfit photo as backdrop for AI extraction.
+    // Shopping product shots are excluded (isShopping check above sets pinImageUrl=null)
+    // so only real outfit photos are passed. Most extractions are correct; incorrect
+    // ones can be dismissed with the × reject button on the tile.
+    for (const piece of ins.missingPieces ?? []) {
+      const key = piece.toLowerCase().trim();
+      const existing = piecesMap.get(key);
+      if (!existing) {
+        piecesMap.set(key, {
+          label: piece,
+          inWardrobe: false,
+          sourceImageUrls: pinImageUrl ? [pinImageUrl] : [],
+          sourceInspirationIds: [insId],
+          sourceCount: 1,
+        });
+      } else {
+        existing.sourceCount++;
+        if (pinImageUrl && !existing.sourceImageUrls.includes(pinImageUrl)) {
+          existing.sourceImageUrls.push(pinImageUrl);
+        }
+        if (!existing.sourceInspirationIds.includes(insId)) {
+          existing.sourceInspirationIds.push(insId);
+        }
+      }
+    }
+
+    // Recreated items — prefer wardrobe image; pin image used as context backdrop
+    const recreated = (ins as any).recreatedItems ?? [];
+    for (const item of recreated) {
+      const label = (item.role ?? "Item") as string;
+      const key = label.toLowerCase().trim();
+      const existing = piecesMap.get(key);
+      const wardrobeImg = item.wardrobeItem?.imageUrl as string | undefined;
+      // For recreated items we can still use the pin image (it shows the actual outfit)
+      const contextImg = ins.imageUrl;
+
+      if (!existing) {
+        piecesMap.set(key, {
+          label,
+          inWardrobe: true,
+          wardrobeImageUrl: wardrobeImg,
+          role: item.role,
+          sourceImageUrls: contextImg ? [contextImg] : [],
+          sourceInspirationIds: [insId],
+          sourceCount: 1,
+        });
+      } else {
+        existing.sourceCount++;
+        if (contextImg && !existing.sourceImageUrls.includes(contextImg)) {
+          existing.sourceImageUrls.push(contextImg);
+        }
+        if (!existing.sourceInspirationIds.includes(insId)) {
+          existing.sourceInspirationIds.push(insId);
+        }
+        // Upgrade to "in wardrobe" if we now have a match
+        if (!existing.inWardrobe) {
+          existing.inWardrobe = true;
+          existing.wardrobeImageUrl = wardrobeImg;
+          existing.role = item.role;
+        } else if (!existing.wardrobeImageUrl && wardrobeImg) {
+          existing.wardrobeImageUrl = wardrobeImg;
+        }
+      }
+    }
+  }
+
+  const allPieces = Array.from(piecesMap.values());
+
+  if (allPieces.length === 0) {
+    return (
+      <div className="py-16 text-center border border-border bg-card/30">
+        <Sparkles className="w-10 h-10 text-muted-foreground/30 mx-auto mb-4" strokeWidth={1} />
+        <p className="text-muted-foreground font-light">No pieces aggregated yet.</p>
+        <p className="text-sm text-muted-foreground mt-1">
+          Once you analyse inspirations, missing pieces and wardrobe matches appear here.
+        </p>
+      </div>
+    );
+  }
+
+  // Filter out rejected pieces (unless "show rejected" is toggled on)
+  const filteredPieces = showRejected
+    ? allPieces
+    : allPieces.filter((p) => !rejectedLabels.has(p.label.toLowerCase().trim()));
+  const hiddenCount = allPieces.length - filteredPieces.filter((p) => !rejectedLabels.has(p.label.toLowerCase().trim())).length;
+
+  // Cluster filtered set by category
+  const byCategory = new Map<PieceCategory, PieceEntry[]>();
+  for (const p of filteredPieces) {
+    const cat = detectPieceCategory(p.label);
+    if (!byCategory.has(cat)) byCategory.set(cat, []);
+    byCategory.get(cat)!.push(p);
+  }
+  for (const [, items] of byCategory) {
+    items.sort((a, b) => {
+      if (a.inWardrobe !== b.inWardrobe) return a.inWardrobe ? -1 : 1;
+      return b.sourceCount - a.sourceCount;
+    });
+  }
+
+  const visibleCategories = PIECE_CATEGORY_ORDER.filter((c) => byCategory.has(c));
+
+  return (
+    <>
+      {/* Rejected pill */}
+      {rejectedLabels.size > 0 && (
+        <div className="flex items-center justify-end mb-2">
+          <button
+            onClick={() => setShowRejected((v) => !v)}
+            className="text-[10px] font-medium uppercase tracking-widest text-muted-foreground hover:text-foreground transition-colors"
+          >
+            {showRejected ? "Hide rejected" : `${rejectedLabels.size} hidden — show`}
+          </button>
+        </div>
+      )}
+
+      <div className="space-y-8">
+        {visibleCategories.map((cat) => {
+          const items = byCategory.get(cat)!;
+          return (
+            <div key={cat} className="space-y-3">
+              <div className="flex items-center gap-3">
+                <h3 className="text-[11px] font-medium text-muted-foreground uppercase tracking-widest">
+                  {cat}
+                </h3>
+                <div className="flex-1 h-px bg-border" />
+                <span className="text-[10px] text-muted-foreground">{items.length}</span>
+              </div>
+              <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-2">
+                {items.map((piece, i) => (
+                  <PieceTile
+                    key={i}
+                    piece={piece}
+                    isRejected={rejectedLabels.has(piece.label.toLowerCase().trim())}
+                    onReject={() => rejectPiece(piece.label)}
+                    onRestore={() => restorePiece(piece.label)}
+                    onClick={() => setSelected(piece)}
+                  />
+                ))}
+              </div>
             </div>
+          );
+        })}
+      </div>
+
+      {selected && (
+        <PieceDetailModal
+          piece={selected}
+          sourceInspirations={inspirations.filter((ins) =>
+            selected.sourceInspirationIds.includes(ins.id)
           )}
-        </div>
+          onClose={() => setSelected(null)}
+          onReject={() => rejectPiece(selected.label)}
+          onViewOutfit={onViewOutfit}
+        />
       )}
+    </>
+  );
+}
 
-      {!isLoading && (!inspirations || inspirations.length === 0) && !latestResult && (
-        <div className="text-center py-16 border border-border bg-card/30">
-          <ImageIcon className="w-10 h-10 text-muted-foreground mx-auto mb-4" strokeWidth={1} />
-          <p className="text-muted-foreground font-light">No inspiration added yet.</p>
-          <p className="text-sm text-muted-foreground mt-1">
-            Upload an image or paste a URL from Pinterest, Instagram, or TikTok.
-          </p>
-        </div>
-      )}
+interface PieceEntry {
+  label: string;
+  inWardrobe: boolean;
+  wardrobeImageUrl?: string;
+  role?: string;
+  /** Inspiration-pin images that mentioned this piece (lifestyle photos — used for AI extraction) */
+  sourceImageUrls: string[];
+  /** IDs of the InspirationItems that mention this piece — for in-app "view outfit" navigation */
+  sourceInspirationIds: number[];
+  /** Total number of pin mentions */
+  sourceCount: number;
+}
 
-      {/* Detail modal */}
+type PieceCategory = "Tops" | "Bottoms" | "Dresses" | "Footwear" | "Bags" | "Accessories" | "Other";
+
+function SavesTab({
+  inspirations,
+  isLoading,
+  onDelete,
+  initialOpenId,
+}: {
+  inspirations: InspirationItem[];
+  isLoading: boolean;
+  onDelete: (id: number) => void;
+  initialOpenId?: number;
+}) {
+  const [selectedInspiration, setSelectedInspiration] = useState<InspirationItem | null>(null);
+
+  // Auto-open the outfit that was navigated to from the Pieces tab
+  useEffect(() => {
+    if (!initialOpenId || inspirations.length === 0) return;
+    const match = inspirations.find((ins) => ins.id === initialOpenId);
+    if (match) setSelectedInspiration(match);
+  }, [initialOpenId, inspirations]);
+
+  if (isLoading) {
+    return (
+      <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-2">
+        {[1, 2, 3, 4, 5, 6].map((i) => (
+          <Skeleton key={i} className="aspect-[3/4] rounded-none" />
+        ))}
+      </div>
+    );
+  }
+
+  if (inspirations.length === 0) {
+    return (
+      <div className="py-16 text-center border border-border bg-card/30">
+        <ImageIcon className="w-10 h-10 text-muted-foreground/30 mx-auto mb-4" strokeWidth={1} />
+        <p className="text-muted-foreground font-light">No inspirations saved yet.</p>
+        <p className="text-sm text-muted-foreground mt-1">
+          Switch to the Add tab to upload an image or paste a URL.
+        </p>
+      </div>
+    );
+  }
+
+  return (
+    <>
+      <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-2">
+        {inspirations.map((ins) => (
+          <InspirationTile
+            key={ins.id}
+            inspiration={ins}
+            onClick={() => setSelectedInspiration(ins)}
+          />
+        ))}
+      </div>
+
       {selectedInspiration && (
         <InspirationDetailModal
           inspiration={selectedInspiration}
           onClose={() => setSelectedInspiration(null)}
           onDelete={(id) => {
-            handleDelete(id);
+            onDelete(id);
             setSelectedInspiration(null);
           }}
         />
       )}
+    </>
+  );
+}
+
+function detectPieceCategory(label: string): PieceCategory {
+  const l = label.toLowerCase();
+  // Dresses checked first so "sundress" doesn't fall into Tops
+  // "maxi" alone is too broad (matches "maxi skirt") — require "maxi dress" / "maxi gown"
+  if (/\bdress\b|gown|romper|jumpsuit|playsuit|sundress|slip.dress|shift.dress|maxi.dress|mini.dress/.test(l)) return "Dresses";
+  if (/shirt|blouse|top|sweater|turtleneck|crop|jacket|blazer|coat|cardigan|hoodie|vest|pullover|tank|tee|t-shirt|jumper|knitwear/.test(l)) return "Tops";
+  if (/pant|jean|trouser|skirt|short|legging|culotte|jogger|palazzo|wide.leg|flare|cargo|denim/.test(l)) return "Bottoms";
+  if (/shoe|boot|sneaker|heel|loafer|sandal|mule|pump|flat|wedge|stiletto|oxford|platform|slipper/.test(l)) return "Footwear";
+  if (/bag|purse|tote|clutch|backpack|handbag|satchel|crossbody|minaudière/.test(l)) return "Bags";
+  if (/belt|scarf|hat|cap|beret|jewelry|jewellery|necklace|earring|bracelet|watch|sunglass|glove|ring|brooch|cuff|headband/.test(l)) return "Accessories";
+  return "Other";
+}
+
+function PieceTile({
+  piece,
+  isRejected,
+  onReject,
+  onRestore,
+  onClick,
+}: {
+  piece: PieceEntry;
+  isRejected: boolean;
+  onReject: () => void;
+  onRestore: () => void;
+  onClick: () => void;
+}) {
+  const qc = useQueryClient();
+  const [regenerating, setRegenerating] = useState(false);
+
+  // Wardrobe items use their stored image directly; all others go through AI extraction
+  const cleanImage = piece.inWardrobe && piece.wardrobeImageUrl ? piece.wardrobeImageUrl : null;
+  const needsCrop = !cleanImage && piece.sourceImageUrls.length > 0;
+  const cropSourceUrl = piece.sourceImageUrls[0] ?? "";
+
+  const cropQuery = useQuery({
+    queryKey: ["piece-crop", cropSourceUrl, piece.label.toLowerCase()],
+    queryFn: () => cropPiece({ imageUrl: cropSourceUrl, pieceLabel: piece.label }),
+    enabled: needsCrop,
+    retry: false,
+    staleTime: Infinity,
+    gcTime: Infinity,
+  });
+
+  const aiDataUrl = cropQuery.data?.dataUrl ?? null;
+  const cropLoading = cropQuery.isLoading || regenerating;
+  const displayImage = cleanImage ?? aiDataUrl;
+
+  // Regenerate — generate a concept image from the label text only (no source photo),
+  // then update the React Query cache in-place so the tile shows it immediately.
+  const handleRegenerate = async (e: React.MouseEvent) => {
+    e.stopPropagation();
+    if (!cropSourceUrl || regenerating) return;
+    setRegenerating(true);
+    try {
+      const result = await generatePieceConcept({ imageUrl: cropSourceUrl, pieceLabel: piece.label });
+      qc.setQueryData(["piece-crop", cropSourceUrl, piece.label.toLowerCase()], result);
+    } finally {
+      setRegenerating(false);
+    }
+  };
+
+  const canRegenerate = !cleanImage && needsCrop && !isRejected;
+
+  return (
+    <div className={`group relative bg-white ${isRejected ? "opacity-40" : ""}`}>
+      <button
+        onClick={onClick}
+        className="w-full text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-foreground"
+      >
+        {/* Image / placeholder — 4:5 portrait */}
+        <div className="relative aspect-[4/5] overflow-hidden bg-[#f2f2f2]">
+          {displayImage ? (
+            <RetryImage
+              src={getImageSrc(displayImage)}
+              alt={piece.label}
+              className="absolute inset-0 w-full h-full object-cover transition-transform duration-500 group-hover:scale-105"
+            />
+          ) : cropLoading && cropSourceUrl ? (
+            <img
+              src={cropSourceUrl}
+              alt=""
+              aria-hidden
+              referrerPolicy="no-referrer"
+              className="absolute inset-0 w-full h-full object-cover scale-105 blur-sm brightness-75"
+            />
+          ) : cropLoading ? (
+            <div className="absolute inset-0 bg-gradient-to-r from-[#f2f2f2] via-[#e8e8e8] to-[#f2f2f2] animate-pulse" />
+          ) : (
+            <div className="absolute inset-0 flex flex-col items-center justify-center gap-2 px-3 transition-colors group-hover:bg-[#ebebeb]">
+              <span className="text-[36px] font-serif text-black/10 uppercase select-none leading-none">
+                {piece.label.charAt(0)}
+              </span>
+              <p className="text-[10px] font-medium uppercase tracking-[0.2em] text-black/25 text-center leading-relaxed line-clamp-3">
+                {piece.label}
+              </p>
+            </div>
+          )}
+
+          {/* Status badge — top-left */}
+          <div className="absolute top-0 left-0">
+            <span className="block text-[8px] font-semibold uppercase tracking-[0.18em] px-2 py-1.5 bg-[#1a1a1a] text-white leading-none">
+              {piece.inWardrobe ? "In wardrobe" : "Want list"}
+            </span>
+          </div>
+
+          {/* Source count — top-right (hidden when action buttons are visible) */}
+          {piece.sourceCount > 1 && (
+            <div className="absolute top-0 right-0 group-hover:opacity-0 transition-opacity">
+              <span className="block text-[8px] font-medium px-2 py-1.5 bg-[#1a1a1a]/70 text-white/80 leading-none">
+                ×{piece.sourceCount}
+              </span>
+            </div>
+          )}
+
+          {/* Regenerate button — bottom-right, visible on hover when image shown */}
+          {canRegenerate && displayImage && (
+            <button
+              onClick={handleRegenerate}
+              disabled={regenerating}
+              className="absolute bottom-1.5 right-1.5 w-6 h-6 flex items-center justify-center rounded-full bg-black/60 text-white opacity-0 group-hover:opacity-100 hover:bg-black transition-all z-10 disabled:cursor-not-allowed"
+              aria-label="Regenerate image"
+              title="Regenerate image"
+            >
+              <RotateCcw className={`w-3 h-3 ${regenerating ? "animate-spin" : ""}`} />
+            </button>
+          )}
+        </div>
+
+        {/* Label */}
+        <div className="px-2 pt-2 pb-2.5">
+          <p className="text-[11px] font-medium text-foreground capitalize leading-snug line-clamp-2 tracking-wide">
+            {piece.label}
+          </p>
+        </div>
+      </button>
+
+      {/* Reject / restore button — appears on hover, top-right corner */}
+      {isRejected ? (
+        <button
+          onClick={(e) => { e.stopPropagation(); onRestore(); }}
+          className="absolute top-0 right-0 w-7 h-7 flex items-center justify-center bg-white/90 border border-black/10 text-black/60 hover:text-black hover:bg-white transition-colors text-[9px] font-bold z-10"
+          aria-label="Restore piece"
+          title="Restore"
+        >
+          <RotateCcw className="w-3 h-3" />
+        </button>
+      ) : (
+        <button
+          onClick={(e) => { e.stopPropagation(); onReject(); }}
+          className="absolute top-0 right-0 w-7 h-7 flex items-center justify-center bg-white/90 border border-black/10 text-black/30 hover:text-black hover:bg-white opacity-0 group-hover:opacity-100 transition-all z-10"
+          aria-label="Not for me"
+          title="Not for me"
+        >
+          <X className="w-3.5 h-3.5" />
+        </button>
+      )}
     </div>
   );
 }
+
+const PIECE_CATEGORY_ORDER: PieceCategory[] = [
+  "Tops", "Bottoms", "Dresses", "Footwear", "Bags", "Accessories", "Other",
+];

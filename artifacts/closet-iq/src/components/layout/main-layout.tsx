@@ -10,6 +10,13 @@ interface MainLayoutProps {
 
 const DEV_MODE = import.meta.env.DEV;
 
+const INSPIRATION_SUB_ITEMS = [
+  { hash: "styles", label: "Styles" },
+  { hash: "saves", label: "Saves" },
+  { hash: "pieces", label: "Pieces" },
+  { hash: "add", label: "Add" },
+] as const;
+
 export default function MainLayout({ children }: MainLayoutProps) {
   const [location] = useLocation();
   const { user } = useUser();
@@ -22,6 +29,12 @@ export default function MainLayout({ children }: MainLayoutProps) {
     { href: "/inspiration", label: "Inspiration", icon: ImageIcon },
     { href: "/saved", label: "Saved", icon: Bookmark },
   ];
+
+  const isOnInspiration = location === "/inspiration" || location.startsWith("/inspiration");
+
+  // Determine which inspiration sub-tab is active from the hash
+  const currentHash = typeof window !== "undefined" ? window.location.hash.replace("#", "") : "";
+  const activeInspirationHash = INSPIRATION_SUB_ITEMS.find((s) => s.hash === currentHash)?.hash ?? "styles";
 
   const Avatar = ({ size = "md" }: { size?: "sm" | "md" }) => {
     const cls = size === "sm" ? "w-8 h-8 text-sm" : "w-9 h-9 text-base";
@@ -59,17 +72,47 @@ export default function MainLayout({ children }: MainLayoutProps) {
         <nav className={`flex-1 py-4 space-y-1 ${collapsed ? "px-2" : "px-4"}`}>
           {navItems.map((item) => {
             const Icon = item.icon;
-            const isActive = location === item.href;
+            const isActive = location === item.href || (item.href === "/inspiration" && isOnInspiration);
+            const isInspiration = item.href === "/inspiration";
+
             return (
-              <Link
-                key={item.href}
-                href={item.href}
-                title={collapsed ? item.label : undefined}
-                className={`flex items-center gap-3 py-3 transition-colors ${collapsed ? "justify-center px-0" : "px-4"} ${isActive ? "bg-secondary text-foreground font-medium" : "text-muted-foreground hover:bg-secondary/50 hover:text-foreground"}`}
-              >
-                <Icon className="w-5 h-5 shrink-0" />
-                {!collapsed && <span>{item.label}</span>}
-              </Link>
+              <div key={item.href}>
+                <Link
+                  href={item.href}
+                  title={collapsed ? item.label : undefined}
+                  className={`flex items-center gap-3 py-3 transition-colors ${collapsed ? "justify-center px-0" : "px-4"} ${isActive ? "bg-secondary text-foreground font-medium" : "text-muted-foreground hover:bg-secondary/50 hover:text-foreground"}`}
+                >
+                  <Icon className="w-5 h-5 shrink-0" />
+                  {!collapsed && <span>{item.label}</span>}
+                </Link>
+
+                {/* Inspiration sub-items — only visible when not collapsed and on inspiration page */}
+                {isInspiration && isOnInspiration && !collapsed && (
+                  <div className="pl-11 space-y-0.5 pb-1">
+                    {INSPIRATION_SUB_ITEMS.map((sub) => {
+                      const isSubActive = activeInspirationHash === sub.hash;
+                      return (
+                        <a
+                          key={sub.hash}
+                          href={`/inspiration#${sub.hash}`}
+                          onClick={(e) => {
+                            e.preventDefault();
+                            window.history.replaceState(null, "", `/inspiration#${sub.hash}`);
+                            window.dispatchEvent(new HashChangeEvent("hashchange"));
+                          }}
+                          className={`block text-xs py-1.5 px-2 transition-colors ${
+                            isSubActive
+                              ? "text-foreground font-medium"
+                              : "text-muted-foreground hover:text-foreground"
+                          }`}
+                        >
+                          {sub.label}
+                        </a>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
             );
           })}
         </nav>
@@ -115,7 +158,7 @@ export default function MainLayout({ children }: MainLayoutProps) {
       <nav className="md:hidden fixed bottom-0 left-0 right-0 h-[70px] bg-card border-t border-border flex items-center justify-around px-2 z-20 pb-safe">
         {navItems.map((item) => {
           const Icon = item.icon;
-          const isActive = location === item.href;
+          const isActive = location === item.href || (item.href === "/inspiration" && isOnInspiration);
           return (
             <Link
               key={item.href}

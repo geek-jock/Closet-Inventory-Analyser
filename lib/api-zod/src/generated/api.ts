@@ -1125,6 +1125,19 @@ export const DeleteImportFailureResponse = zod.void()
 
 
 /**
+ * @summary Use AI to crop a single piece out of an outfit photo and cache the result
+ */
+export const CropPieceBody = zod.object({
+  "imageUrl": zod.string().describe('Full URL of the outfit photo'),
+  "pieceLabel": zod.string().describe('Label of the piece to extract (e.g. \"white button-down shirt\")')
+})
+
+export const CropPieceResponse = zod.object({
+  "dataUrl": zod.string().describe('Base64 JPEG data URL — use directly as <img src> with no extra round-trip')
+})
+
+
+/**
  * @summary Delete an inspiration entry
  */
 export const DeleteInspirationParams = zod.object({

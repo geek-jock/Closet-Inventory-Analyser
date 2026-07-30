@@ -906,6 +906,120 @@ paths:
               schema:
                 $ref: "#/components/schemas/ErrorEnvelope"
 
+  /inspiration/generate-piece-concept:
+    post:
+      operationId: generatePieceConcept
+      tags: [inspiration]
+      summary: Generate a product-shot image from the piece label alone, replacing any bad cached extraction
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [imageUrl, pieceLabel]
+              properties:
+                imageUrl:
+                  type: string
+                  description: Source image URL — used to derive the cache key (not passed to AI)
+                pieceLabel:
+                  type: string
+                  description: Text label used as the generation prompt
+      responses:
+        "200":
+          description: Base64 JPEG data URL for the generated concept image
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [dataUrl]
+                properties:
+                  dataUrl:
+                    type: string
+        "400":
+          description: Missing parameters
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "422":
+          description: AI generation failed
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+
+  /inspiration/reset-crop-piece:
+    post:
+      operationId: resetCropPiece
+      tags: [inspiration]
+      summary: Delete the cached crop result for a piece so the next request re-extracts fresh
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [imageUrl, pieceLabel]
+              properties:
+                imageUrl:
+                  type: string
+                pieceLabel:
+                  type: string
+      responses:
+        "204":
+          description: Cache entry deleted (or did not exist)
+        "400":
+          description: Missing parameters
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+
+  /inspiration/crop-piece:
+    post:
+      operationId: cropPiece
+      tags: [inspiration]
+      summary: Use AI to crop a single piece out of an outfit photo and cache the result
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [imageUrl, pieceLabel]
+              properties:
+                imageUrl:
+                  type: string
+                  description: Full URL of the outfit photo
+                pieceLabel:
+                  type: string
+                  description: Label of the piece to extract (e.g. "white button-down shirt")
+      responses:
+        "200":
+          description: Base64 JPEG data URL for the cropped piece image
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [dataUrl]
+                properties:
+                  dataUrl:
+                    type: string
+                    description: Base64 JPEG data URL — use directly as <img src> with no extra round-trip
+        "400":
+          description: Missing or invalid parameters
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "422":
+          description: AI could not locate the piece in the image
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+
   /inspiration/{id}:
     delete:
       operationId: deleteInspiration

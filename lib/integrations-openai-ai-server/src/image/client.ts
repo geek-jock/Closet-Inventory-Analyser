@@ -197,3 +197,59 @@ export async function removeImageBackground(
   const { corrected } = await removeImageBackgroundWithRaw(imageBuffer, contentType);
   return corrected;
 }
+
+/**
+ * Generate a product-photography concept image for a fashion piece using only
+ * its text description — no source photo needed. Returns a white-background JPEG.
+ */
+export async function generatePieceConcept(pieceLabel: string): Promise<Buffer> {
+  const prompt =
+    `Professional e-commerce product photography of a single fashion item: "${pieceLabel}". ` +
+    "Pure white (#FFFFFF) background, centered, front-facing, no model, no props, " +
+    "soft diffused studio lighting, high detail, fashion retail style.";
+  const pngBuffer = await generateImageBuffer(prompt, "1024x1024");
+  return sharp(pngBuffer)
+    .flatten({ background: { r: 255, g: 255, b: 255 } })
+    .resize({ width: 600, withoutEnlargement: true })
+    .jpeg({ quality: 85 })
+    .toBuffer();
+}
+
+/**
+ * Extract a specific garment from an outfit photo and composite it onto
+ * a pure-white background, producing an editorial / e-commerce product shot.
+ * Uses gpt-image-1 with a piece-specific prompt, then resizes to 600 px wide.
+ */
+export async function extractPieceFromOutfit(
+  imageBuffer: Buffer,
+  contentType: string = "image/jpeg",
+  pieceLabel: string,
+): Promise<Buffer> {
+  const ext = contentType.split("/")[1] ?? "jpg";
+  const imageFile = await toFile(
+    Readable.from(imageBuffer),
+    `piece.${ext}`,
+    { type: contentType },
+  );
+
+  const response = await openai.images.edit({
+    model: "gpt-image-1",
+    image: imageFile as Parameters<typeof openai.images.edit>[0]["image"],
+    prompt:
+      `Isolate the "${pieceLabel}" from this outfit photo on a pure white (#FFFFFF) background. ` +
+      "Remove the person, all other clothing items, and all background scenery. " +
+      "Keep the garment's exact color, fabric texture, pattern, and construction details faithfully. " +
+      "Style: professional e-commerce product photography, front-facing, clean white background.",
+  });
+
+  const base64 = response.data?.[0]?.b64_json ?? "";
+  if (!base64) throw new Error("No image data returned from piece extraction");
+  const pngBuffer = Buffer.from(base64, "base64");
+
+  // Composite onto white (the model returns RGBA PNG; flatten alpha onto white)
+  return sharp(pngBuffer)
+    .flatten({ background: { r: 255, g: 255, b: 255 } })
+    .resize({ width: 600, withoutEnlargement: true })
+    .jpeg({ quality: 85 })
+    .toBuffer();
+}
