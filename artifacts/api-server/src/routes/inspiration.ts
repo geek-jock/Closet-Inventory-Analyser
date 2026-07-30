@@ -6,7 +6,7 @@
  * DELETE /inspiration/:id        — delete an inspiration entry
  */
 import { Router, type IRouter } from "express";
-import { eq, and, desc } from "drizzle-orm";
+import { eq, and, desc, inArray } from "drizzle-orm";
 import {
   db,
   pinterestReferencesTable,
@@ -392,6 +392,36 @@ router.post("/inspiration/analyze-url", requireAuth, async (req, res): Promise<v
               }),
             );
           }
+          // ── Deduplicate: keep the earliest row per imageUrl for this user ──
+          const allRefs = await db
+            .select({ id: pinterestReferencesTable.id, imageUrl: pinterestReferencesTable.imageUrl })
+            .from(pinterestReferencesTable)
+            .where(eq(pinterestReferencesTable.userId, userId));
+
+          const keepIds = new Map<string, number>(); // imageUrl → earliest id
+          const deleteIds: number[] = [];
+          for (const { id, imageUrl } of allRefs) {
+            const existing = keepIds.get(imageUrl);
+            if (existing === undefined) {
+              keepIds.set(imageUrl, id);
+            } else if (id < existing) {
+              deleteIds.push(existing);
+              keepIds.set(imageUrl, id);
+            } else {
+              deleteIds.push(id);
+            }
+          }
+          if (deleteIds.length > 0) {
+            await db
+              .delete(pinterestReferencesTable)
+              .where(
+                and(
+                  eq(pinterestReferencesTable.userId, userId),
+                  inArray(pinterestReferencesTable.id, deleteIds),
+                ),
+              );
+          }
+
           job.status = "done";
         } catch {
           job.status = "failed";
