@@ -28,6 +28,74 @@ import { AnalyzeInspirationUrlBody, DeleteInspirationParams } from "@workspace/a
 
 const router: IRouter = Router();
 
+// ── Image deduplication helpers ───────────────────────────────────────────────
+
+/**
+ * Canonical key for an image URL.
+ * For Pinterest CDN URLs, strip the resolution segment so that
+ * the same pin at 736x vs 474x vs originals maps to the same key.
+ *   https://i.pinimg.com/736x/ab/cd/ef/hash.jpg  →  "ab/cd/ef/hash.jpg"
+ *   https://example.com/photo.jpg                →  "https://example.com/photo.jpg"
+ */
+function imageCanonicalKey(imageUrl: string): string {
+  const m = imageUrl.match(/i\.pinimg\.com\/[^/]+\/(.+)/);
+  return m ? m[1] : imageUrl;
+}
+
+/** Resolution rank — higher wins (we keep the best copy). */
+function pinimgResolutionRank(imageUrl: string): number {
+  if (imageUrl.includes("/originals/")) return 5;
+  if (imageUrl.includes("/736x/")) return 4;
+  if (imageUrl.includes("/564x/")) return 3;
+  if (imageUrl.includes("/474x/")) return 2;
+  if (imageUrl.includes("/236x/")) return 1;
+  return 0;
+}
+
+/**
+ * Deduplicate pinterestReferences for a user.
+ * Groups rows by canonical image key, keeps the best-resolution copy
+ * (falling back to the earliest ID), deletes the rest.
+ * Returns the number of rows removed.
+ */
+async function deduplicateInspirations(userId: string): Promise<number> {
+  const allRefs = await db
+    .select({ id: pinterestReferencesTable.id, imageUrl: pinterestReferencesTable.imageUrl })
+    .from(pinterestReferencesTable)
+    .where(eq(pinterestReferencesTable.userId, userId));
+
+  // key → { id, rank }
+  const best = new Map<string, { id: number; rank: number }>();
+  const deleteIds: number[] = [];
+
+  for (const { id, imageUrl } of allRefs) {
+    const key = imageCanonicalKey(imageUrl);
+    const rank = pinimgResolutionRank(imageUrl);
+    const existing = best.get(key);
+    if (!existing) {
+      best.set(key, { id, rank });
+    } else if (rank > existing.rank || (rank === existing.rank && id < existing.id)) {
+      // This row is better — evict the previous winner
+      deleteIds.push(existing.id);
+      best.set(key, { id, rank });
+    } else {
+      deleteIds.push(id);
+    }
+  }
+
+  if (deleteIds.length > 0) {
+    await db
+      .delete(pinterestReferencesTable)
+      .where(
+        and(
+          eq(pinterestReferencesTable.userId, userId),
+          inArray(pinterestReferencesTable.id, deleteIds),
+        ),
+      );
+  }
+  return deleteIds.length;
+}
+
 // ── In-memory board import job store ─────────────────────────────────────────
 interface BoardJob {
   userId: string;
@@ -392,35 +460,8 @@ router.post("/inspiration/analyze-url", requireAuth, async (req, res): Promise<v
               }),
             );
           }
-          // ── Deduplicate: keep the earliest row per imageUrl for this user ──
-          const allRefs = await db
-            .select({ id: pinterestReferencesTable.id, imageUrl: pinterestReferencesTable.imageUrl })
-            .from(pinterestReferencesTable)
-            .where(eq(pinterestReferencesTable.userId, userId));
-
-          const keepIds = new Map<string, number>(); // imageUrl → earliest id
-          const deleteIds: number[] = [];
-          for (const { id, imageUrl } of allRefs) {
-            const existing = keepIds.get(imageUrl);
-            if (existing === undefined) {
-              keepIds.set(imageUrl, id);
-            } else if (id < existing) {
-              deleteIds.push(existing);
-              keepIds.set(imageUrl, id);
-            } else {
-              deleteIds.push(id);
-            }
-          }
-          if (deleteIds.length > 0) {
-            await db
-              .delete(pinterestReferencesTable)
-              .where(
-                and(
-                  eq(pinterestReferencesTable.userId, userId),
-                  inArray(pinterestReferencesTable.id, deleteIds),
-                ),
-              );
-          }
+          // ── Deduplicate across all saved inspirations for this user ──────
+          await deduplicateInspirations(userId);
 
           job.status = "done";
         } catch {
@@ -525,6 +566,13 @@ router.post("/inspiration/analyze-url", requireAuth, async (req, res): Promise<v
     console.error("inspiration/analyze-url error:", err);
     res.status(500).json({ error: "Analysis failed. Please try again." });
   }
+});
+
+// ── POST /inspiration/deduplicate ────────────────────────────────────────────
+router.post("/inspiration/deduplicate", requireAuth, async (req, res): Promise<void> => {
+  const userId = getUserId(req);
+  const removed = await deduplicateInspirations(userId);
+  res.json({ removed });
 });
 
 // ── GET /inspiration/board-status/:jobId ─────────────────────────────────────
