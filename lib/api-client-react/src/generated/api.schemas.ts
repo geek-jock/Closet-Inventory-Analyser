@@ -451,6 +451,8 @@ export interface UrlAnalysisResult {
   sourceType: UrlAnalysisResultSourceType;
   sourceUrl: string;
   imageUrl: string;
+  /** Present for pinterest_board; poll GET /inspiration/board-status/{jobId} for progress */
+  jobId?: string;
   styleDescriptors: string[];
   contexts?: string[];
   recreatedItems?: OutfitItem[];

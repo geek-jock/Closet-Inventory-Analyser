@@ -950,6 +950,7 @@ export const AnalyzeInspirationUrlResponse = zod.object({
   "sourceType": zod.enum(['shopping', 'pinterest_pin', 'pinterest_board', 'instagram', 'tiktok']),
   "sourceUrl": zod.string(),
   "imageUrl": zod.string(),
+  "jobId": zod.string().optional().describe('Present for pinterest_board; poll GET \/inspiration\/board-status\/{jobId} for progress'),
   "styleDescriptors": zod.array(zod.string()),
   "contexts": zod.array(zod.string()).optional(),
   "recreatedItems": zod.array(zod.object({

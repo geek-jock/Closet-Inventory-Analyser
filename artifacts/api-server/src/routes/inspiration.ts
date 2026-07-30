@@ -21,11 +21,28 @@ import {
   resolvePrimaryImage,
   fetchPinterestBoardImages,
   fetchImageAsBase64,
+  type PinterestPinData,
 } from "../lib/urlExtraction";
 import { upsertConceptNode, insertInspirationEdges } from "../lib/styleGraph";
 import { AnalyzeInspirationUrlBody, DeleteInspirationParams } from "@workspace/api-zod";
 
 const router: IRouter = Router();
+
+// ── In-memory board import job store ─────────────────────────────────────────
+interface BoardJob {
+  userId: string;
+  boardUrl: string;
+  status: "processing" | "done" | "failed";
+  total: number;
+  processed: number;
+  saved: number;
+  firstImageUrl: string;
+}
+const boardJobs = new Map<string, BoardJob>();
+
+function generateJobId(): string {
+  return Math.random().toString(36).slice(2, 10) + Date.now().toString(36);
+}
 
 // ── Types ─────────────────────────────────────────────────────────────────────
 type WardrobeRow = typeof wardrobeItemsTable.$inferSelect;
@@ -297,11 +314,10 @@ router.post("/inspiration/analyze-url", requireAuth, async (req, res): Promise<v
 
   try {
     if (sourceType === "pinterest_board") {
-      // ── Board branch: analyse each pin individually ───────────────────────
-      const pinImages = await fetchPinterestBoardImages(url, 10);
-      const imagesToAnalyse = pinImages.slice(0, 6); // cap to keep latency reasonable
+      // ── Board branch: queue async job, respond immediately ────────────────
+      const pinData = await fetchPinterestBoardImages(url, 50);
 
-      if (imagesToAnalyse.length === 0) {
+      if (pinData.length === 0) {
         res.status(422).json({
           error:
             "Could not extract images from this Pinterest board. Make sure the board is public.",
@@ -309,57 +325,82 @@ router.post("/inspiration/analyze-url", requireAuth, async (req, res): Promise<v
         return;
       }
 
-      // Analyse each pin with the same single-pin analyser, save individually
-      const pinResults = await Promise.allSettled(
-        imagesToAnalyse.map(async (imageUrl) => {
-          const analysis = await analyzeOutfitImage(imageUrl, wardrobeItems);
-          const [ref] = await db
-            .insert(pinterestReferencesTable)
-            .values({
-              userId,
-              imageUrl,
-              styleDescriptors: analysis.styleDescriptors,
-              recreatedItems: analysis.recreatedItems,
-              missingPieces: analysis.missingPieces,
-              analysisExplanation: analysis.explanation,
-              sourceUrl: url,
-              sourceType: "pinterest_pin",
-            })
-            .returning();
-          await upsertGraphNodes(userId, ref.id, analysis.styleDescriptors, analysis.contexts);
-          return { ref, analysis, imageUrl };
-        }),
-      );
+      // Cap at 25 to keep AI cost reasonable; RSS usually gives up to 50
+      const toProcess: PinterestPinData[] = pinData.slice(0, 25);
+      const jobId = generateJobId();
 
-      type PinSaved = { ref: typeof pinterestReferencesTable.$inferSelect; analysis: Awaited<ReturnType<typeof analyzeOutfitImage>>; imageUrl: string };
-      const saved = pinResults
-        .filter((r): r is PromiseFulfilledResult<PinSaved> => r.status === "fulfilled")
-        .map((r) => r.value);
+      const job: BoardJob = {
+        userId,
+        boardUrl: url,
+        status: "processing",
+        total: toProcess.length,
+        processed: 0,
+        saved: 0,
+        firstImageUrl: toProcess[0].imageUrl,
+      };
+      boardJobs.set(jobId, job);
 
-      if (saved.length === 0) {
-        res.status(422).json({ error: "Could not analyse any pins from this board." });
-        return;
-      }
-
-      const recurringConcepts = [
-        ...new Set(saved.flatMap((s) => s.analysis.styleDescriptors)),
-      ].slice(0, 8);
-
+      // Respond immediately — client polls board-status/:jobId for progress
       res.json({
-        referenceId: saved[0].ref.id,
+        referenceId: 0,
         sourceType: "pinterest_board",
         sourceUrl: url,
-        imageUrl: saved[0].imageUrl,
-        styleDescriptors: recurringConcepts,
+        imageUrl: toProcess[0].imageUrl,
+        styleDescriptors: [],
+        jobId,
         boardSummary: {
-          pinCount: pinImages.length,
-          analysedCount: imagesToAnalyse.length,
-          savedCount: saved.length,
-          recurringConcepts,
+          pinCount: pinData.length,
+          analysedCount: 0,
+          savedCount: 0,
+          recurringConcepts: [],
           topMatchingItemIds: [],
-          explanation: `Saved ${saved.length} pin${saved.length !== 1 ? "s" : ""} from this board to your inspiration feed.`,
+          explanation: `Queued ${toProcess.length} pins for import…`,
         },
       });
+
+      // ── Background processing ──────────────────────────────────────────────
+      (async () => {
+        const BATCH = 5;
+        try {
+          for (let i = 0; i < toProcess.length; i += BATCH) {
+            const batch = toProcess.slice(i, i + BATCH);
+            await Promise.allSettled(
+              batch.map(async ({ imageUrl, pinUrl }) => {
+                try {
+                  const analysis = await analyzeOutfitImage(imageUrl, wardrobeItems);
+                  const [ref] = await db
+                    .insert(pinterestReferencesTable)
+                    .values({
+                      userId,
+                      imageUrl,
+                      styleDescriptors: analysis.styleDescriptors,
+                      recreatedItems: analysis.recreatedItems,
+                      missingPieces: analysis.missingPieces,
+                      analysisExplanation: analysis.explanation,
+                      // Use individual pin URL if available, otherwise the board URL
+                      sourceUrl: pinUrl ?? url,
+                      sourceType: "pinterest_pin",
+                    })
+                    .returning();
+                  await upsertGraphNodes(userId, ref.id, analysis.styleDescriptors, analysis.contexts);
+                  job.saved++;
+                } catch {
+                  /* skip failed pin */
+                } finally {
+                  job.processed++;
+                }
+              }),
+            );
+          }
+          job.status = "done";
+        } catch {
+          job.status = "failed";
+        } finally {
+          // Clean up job after 15 minutes
+          setTimeout(() => boardJobs.delete(jobId), 15 * 60 * 1000);
+        }
+      })();
+
       return;
     }
 
@@ -454,6 +495,27 @@ router.post("/inspiration/analyze-url", requireAuth, async (req, res): Promise<v
     console.error("inspiration/analyze-url error:", err);
     res.status(500).json({ error: "Analysis failed. Please try again." });
   }
+});
+
+// ── GET /inspiration/board-status/:jobId ─────────────────────────────────────
+router.get("/inspiration/board-status/:jobId", requireAuth, async (req, res): Promise<void> => {
+  const userId = getUserId(req);
+  const jobId = req.params.jobId as string;
+  const job = boardJobs.get(jobId);
+
+  if (!job || job.userId !== userId) {
+    res.status(404).json({ error: "Job not found" });
+    return;
+  }
+
+  res.json({
+    status: job.status,
+    total: job.total,
+    processed: job.processed,
+    saved: job.saved,
+    done: job.status === "done" || job.status === "failed",
+    firstImageUrl: job.firstImageUrl,
+  });
 });
 
 // ── GET /inspiration ──────────────────────────────────────────────────────────

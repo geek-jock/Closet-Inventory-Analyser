@@ -691,6 +691,75 @@ function InspirationTile({
   );
 }
 
+// ── Board import progress bar ────────────────────────────────────────────────
+interface BoardJobState {
+  jobId: string;
+  boardUrl: string;
+  firstImageUrl: string;
+  total: number;
+  processed: number;
+  saved: number;
+  done: boolean;
+}
+
+function BoardImportProgress({
+  job,
+  onDone,
+}: {
+  job: BoardJobState;
+  onDone: () => void;
+}) {
+  const pct = job.total > 0 ? Math.round((job.processed / job.total) * 100) : 0;
+  const isDone = job.done;
+
+  useEffect(() => {
+    if (!isDone) return;
+    // Small delay so user sees the completed state before it hides
+    const t = setTimeout(onDone, 2000);
+    return () => clearTimeout(t);
+  }, [isDone, onDone]);
+
+  return (
+    <div className="border border-border bg-card p-5 animate-in fade-in slide-in-from-bottom-4 duration-500 space-y-4">
+      <div className="flex items-center gap-3">
+        {job.firstImageUrl && (
+          <div className="w-12 h-16 bg-secondary shrink-0 overflow-hidden border border-border">
+            <RetryImage
+              src={getImageSrc(job.firstImageUrl)}
+              alt="Board"
+              className="w-full h-full object-cover"
+            />
+          </div>
+        )}
+        <div className="flex-1 min-w-0">
+          <div className="flex items-center justify-between mb-1">
+            <p className="text-sm font-medium text-foreground">
+              {isDone
+                ? `Done — ${job.saved} pin${job.saved !== 1 ? "s" : ""} saved`
+                : "Importing pins from board…"}
+            </p>
+            <span className="text-xs text-muted-foreground tabular-nums">
+              {job.processed}/{job.total}
+            </span>
+          </div>
+          {/* Progress bar */}
+          <div className="h-1 bg-secondary w-full overflow-hidden">
+            <div
+              className="h-full bg-foreground transition-all duration-500"
+              style={{ width: `${isDone ? 100 : pct}%` }}
+            />
+          </div>
+          {!isDone && (
+            <p className="text-[10px] text-muted-foreground mt-1.5">
+              Each pin is analysed individually — this may take a minute.
+            </p>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}
+
 // ── URL input bar ─────────────────────────────────────────────────────────────
 function UrlInputBar({
   onResult,
@@ -767,12 +836,44 @@ export default function InspirationPage() {
   const [latestResult, setLatestResult] = useState<PinterestAnalysisResult | UrlAnalysisResult | null>(null);
   const [latestImageUrl, setLatestImageUrl] = useState<string | null>(null);
   const [selectedInspiration, setSelectedInspiration] = useState<InspirationItem | null>(null);
+  const [boardJob, setBoardJob] = useState<BoardJobState | null>(null);
+  const pollRef = useRef<ReturnType<typeof setInterval> | null>(null);
 
   const { uploadFile, isUploading } = useUpload();
   const analyzeMutation = useAnalyzePinterestImage();
   const qc = useQueryClient();
 
   const { data: inspirations, isLoading } = useListInspirations();
+
+  // ── Board job polling ──────────────────────────────────────────────────────
+  const stopPolling = useCallback(() => {
+    if (pollRef.current) {
+      clearInterval(pollRef.current);
+      pollRef.current = null;
+    }
+  }, []);
+
+  const startPolling = useCallback((jobId: string) => {
+    stopPolling();
+    pollRef.current = setInterval(async () => {
+      try {
+        const r = await fetch(`/api/inspiration/board-status/${jobId}`);
+        if (!r.ok) { stopPolling(); return; }
+        const data = await r.json() as {
+          status: string; total: number; processed: number;
+          saved: number; done: boolean; firstImageUrl: string;
+        };
+        setBoardJob((prev) => prev ? { ...prev, ...data } : null);
+        if (data.done) {
+          stopPolling();
+          qc.invalidateQueries({ queryKey: getListInspirationsQueryKey() });
+          qc.invalidateQueries({ queryKey: getGetStyleProfileQueryKey() });
+        }
+      } catch { stopPolling(); }
+    }, 2000);
+  }, [stopPolling, qc]);
+
+  useEffect(() => () => stopPolling(), [stopPolling]);
 
   const handleUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -797,8 +898,23 @@ export default function InspirationPage() {
   };
 
   const handleUrlResult = (result: UrlAnalysisResult) => {
-    setLatestResult(result);
-    setLatestImageUrl(result.imageUrl);
+    if ((result as any).jobId) {
+      // Board import — show progress bar and start polling
+      const jobId = (result as any).jobId as string;
+      setBoardJob({
+        jobId,
+        boardUrl: result.sourceUrl ?? "",
+        firstImageUrl: result.imageUrl ?? "",
+        total: result.boardSummary?.pinCount ?? 0,
+        processed: 0,
+        saved: 0,
+        done: false,
+      });
+      startPolling(jobId);
+    } else {
+      setLatestResult(result);
+      setLatestImageUrl(result.imageUrl);
+    }
   };
 
   const handleDelete = (_id: number) => {
@@ -858,7 +974,15 @@ export default function InspirationPage() {
         </p>
       </div>
 
-      {/* Latest analysis result */}
+      {/* Board import progress */}
+      {boardJob && (
+        <BoardImportProgress
+          job={boardJob}
+          onDone={() => setBoardJob(null)}
+        />
+      )}
+
+      {/* Latest analysis result (single pins / uploads / shopping) */}
       {latestResult && latestImageUrl && (
         <AnalysisResultPanel result={latestResult} imageUrl={latestImageUrl} />
       )}

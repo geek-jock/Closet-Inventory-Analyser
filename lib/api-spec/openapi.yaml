@@ -1584,6 +1584,9 @@ components:
           type: string
         imageUrl:
           type: string
+        jobId:
+          type: string
+          description: Present for pinterest_board; poll GET /inspiration/board-status/{jobId} for progress
         styleDescriptors:
           type: array
           items:

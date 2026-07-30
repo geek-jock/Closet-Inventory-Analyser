@@ -341,15 +341,79 @@ export async function fetchInstagramThumbnail(url: string): Promise<string | nul
   }
 }
 
+export interface PinterestPinData {
+  imageUrl: string;
+  /** Individual pin URL (e.g. pinterest.com/pin/12345/). Null when only HTML scraping is available. */
+  pinUrl: string | null;
+}
+
 /**
- * For Pinterest boards: fetch the board page and extract up to `limit` pin image URLs.
- * Pinterest embeds pin images in the page HTML from i.pinimg.com.
+ * Try the Pinterest board RSS feed — more reliable and returns individual pin URLs.
+ * Pinterest RSS typically exposes the 50 most recent pins.
+ */
+async function fetchPinterestBoardViaRss(boardUrl: string): Promise<PinterestPinData[]> {
+  let rssUrl: string;
+  try {
+    const u = new URL(boardUrl);
+    const path = u.pathname.replace(/\/$/, "");
+    rssUrl = `https://www.pinterest.com${path}.rss`;
+  } catch {
+    return [];
+  }
+  if (!isSafeExternalUrl(rssUrl)) return [];
+
+  try {
+    const res = await safeFetch(rssUrl, {
+      headers: { ...FETCH_HEADERS, Accept: "application/rss+xml,application/xml,text/xml,*/*" },
+      signal: AbortSignal.timeout(15_000),
+    });
+    if (!res.ok) return [];
+    const xml = await res.text();
+    if (!xml.includes("<item")) return [];
+
+    const results: PinterestPinData[] = [];
+    const itemMatches = [...xml.matchAll(/<item>([\s\S]*?)<\/item>/g)];
+
+    for (const [, item] of itemMatches) {
+      // Pin URL from <link>…</link> (text node, not atom:link attribute)
+      const linkMatch = item.match(/<link[^>]*>\s*(https:\/\/[^\s<]+)\s*<\/link>/i);
+      const pinUrl = linkMatch?.[1]?.trim() ?? null;
+
+      // Image: media:thumbnail attribute, then img src in description CDATA
+      const thumbMatch = item.match(/<media:thumbnail[^>]+url=["']([^"']+)["']/i);
+      const descImgMatch = item.match(/src=["'](https:\/\/i\.pinimg\.com\/[^"']+)["']/i);
+
+      const rawImage = thumbMatch?.[1] ?? descImgMatch?.[1];
+      if (!rawImage) continue;
+
+      // Upgrade thumbnail to 736x for better quality
+      const imageUrl = rawImage.replace(/\/\d+x\//, "/736x/");
+      results.push({ imageUrl, pinUrl });
+    }
+
+    return results;
+  } catch {
+    return [];
+  }
+}
+
+/**
+ * For Pinterest boards: try RSS first (gives pin URLs + up to 50 pins),
+ * fall back to HTML regex scraping.
  */
 export async function fetchPinterestBoardImages(
   url: string,
-  limit = 12,
-): Promise<string[]> {
+  limit = 50,
+): Promise<PinterestPinData[]> {
   if (!isSafeExternalUrl(url)) return [];
+
+  // RSS is more reliable and returns individual pin URLs
+  const rssResults = await fetchPinterestBoardViaRss(url);
+  if (rssResults.length > 0) {
+    return rssResults.slice(0, limit);
+  }
+
+  // HTML fallback — no pin URLs available from this method
   try {
     const res = await safeFetch(url, {
       headers: FETCH_HEADERS,
@@ -358,18 +422,15 @@ export async function fetchPinterestBoardImages(
     if (!res.ok) return [];
     const html = await res.text();
 
-    // Extract unique pinimg.com image URLs
     const matches = [
       ...html.matchAll(/https:\/\/i\.pinimg\.com\/[^"'\s\\]+\.(?:jpg|jpeg|png|webp)/gi),
     ];
     const unique = [...new Set(matches.map((m) => m[0]))];
-
-    // Prefer larger sizes — filter for 736x or originals over tiny thumbnails
     const preferLarger = unique.filter(
       (u) => u.includes("/736x/") || u.includes("/originals/") || u.includes("/474x/"),
     );
     const chosen = (preferLarger.length >= 4 ? preferLarger : unique).slice(0, limit);
-    return chosen;
+    return chosen.map((imageUrl) => ({ imageUrl, pinUrl: null }));
   } catch {
     return [];
   }
