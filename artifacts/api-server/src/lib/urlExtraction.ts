@@ -543,6 +543,50 @@ async function fetchPinterestBoardPaginated(
 }
 
 /**
+ * Pinterest's public widgets API (pidgets) — used by embedded board widgets.
+ * No authentication required. Returns up to 50 pins (hard cap, no pagination).
+ */
+async function fetchPinterestBoardViaPidgets(boardUrl: string): Promise<PinterestPinData[]> {
+  let username: string, boardSlug: string;
+  try {
+    const parts = new URL(boardUrl).pathname.split("/").filter(Boolean);
+    if (parts.length < 2) return [];
+    [username, boardSlug] = parts;
+  } catch {
+    return [];
+  }
+
+  const apiUrl = `https://widgets.pinterest.com/v3/pidgets/boards/${encodeURIComponent(username)}/${encodeURIComponent(boardSlug)}/pins/`;
+  if (!isSafeExternalUrl(apiUrl)) return [];
+
+  try {
+    const res = await safeFetch(apiUrl, {
+      headers: { "User-Agent": FETCH_HEADERS["User-Agent"], Accept: "application/json" },
+      signal: AbortSignal.timeout(12_000),
+    });
+    if (!res.ok) return [];
+    const json = (await res.json()) as {
+      data?: { pins?: Array<{ id?: string; images?: Record<string, { url?: string }> }> };
+    };
+    const pins = json?.data?.pins ?? [];
+
+    const results: PinterestPinData[] = [];
+    for (const pin of pins) {
+      const raw =
+        pin.images?.["564x"]?.url ?? pin.images?.["236x"]?.url ?? pin.images?.["237x"]?.url;
+      if (!raw || !raw.startsWith("https://")) continue;
+      // Upgrade to 736x for better quality
+      const imageUrl = raw.replace(/\/\d+x\//, "/736x/");
+      const pinUrl = pin.id ? `https://www.pinterest.com/pin/${pin.id}/` : null;
+      results.push({ imageUrl, pinUrl });
+    }
+    return results;
+  } catch {
+    return [];
+  }
+}
+
+/**
  * Try the Pinterest board RSS feed — more reliable and returns individual pin URLs.
  * Pinterest RSS typically exposes the 50 most recent pins.
  */
@@ -627,7 +671,9 @@ export async function fetchPinterestBoardImages(
     }
   })();
 
-  // 1. Full paginated fetch via Pinterest's internal XHR API
+  // 1. Full paginated fetch via Pinterest's internal XHR API.
+  //    Note: as of mid-2026 this endpoint returns 403 for unauthenticated
+  //    requests; kept as the first attempt in case access is restored.
   const meta = await extractPinterestBoardMeta(cleanUrl);
   if (meta) {
     const paginated = await fetchPinterestBoardPaginated(cleanUrl, meta.boardId, limit);
@@ -637,11 +683,27 @@ export async function fetchPinterestBoardImages(
     }
   }
 
-  // 2. RSS fallback — gives pin URLs but only ~25 most-recent pins
-  const rssResults = await fetchPinterestBoardViaRss(cleanUrl);
-  if (rssResults.length > 0) {
-    console.log(`[pinterest] RSS fallback: ${rssResults.length} pins`);
-    return rssResults.slice(0, limit);
+  // 2. Public widgets API (up to 50 pins) + RSS (25 most-recent), fetched in
+  //    parallel and merged. Together these give the best unauthenticated
+  //    coverage — Pinterest blocks everything beyond this without a login.
+  const [pidgetsResults, rssResults] = await Promise.all([
+    fetchPinterestBoardViaPidgets(cleanUrl),
+    fetchPinterestBoardViaRss(cleanUrl),
+  ]);
+  if (pidgetsResults.length > 0 || rssResults.length > 0) {
+    const seen = new Set<string>();
+    const merged: PinterestPinData[] = [];
+    for (const pin of [...pidgetsResults, ...rssResults]) {
+      // Dedup by pin URL when available, else by image filename
+      const key = pin.pinUrl ?? pin.imageUrl.split("/").pop() ?? pin.imageUrl;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      merged.push(pin);
+    }
+    console.log(
+      `[pinterest] widgets+RSS merge: ${merged.length} unique pins (pidgets=${pidgetsResults.length}, rss=${rssResults.length})`,
+    );
+    return merged.slice(0, limit);
   }
 
   // 3. HTML regex scraping — no pin URLs, very few pins
