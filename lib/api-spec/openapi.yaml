@@ -761,6 +761,45 @@ paths:
               schema:
                 $ref: "#/components/schemas/ErrorEnvelope"
 
+  /inspiration/repair-images:
+    post:
+      operationId: repairInspirationImages
+      tags: [inspiration]
+      summary: Scan and repair broken image URLs in the user's saved inspirations
+      description: >
+        For each saved inspiration whose imageUrl failed a health check (imageBroken: true),
+        attempts to resolve a better image from the stored sourceUrl. Updates imageUrl and
+        clears imageBroken on success, or leaves the flag set if no better image is found.
+      responses:
+        "200":
+          description: Repair summary
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [checked, cleared, repaired, flagged]
+                properties:
+                  checked:
+                    type: integer
+                  cleared:
+                    type: integer
+                  repaired:
+                    type: integer
+                  flagged:
+                    type: integer
+        "401":
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "500":
+          description: Repair failed
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+
   /inspiration/{id}:
     delete:
       operationId: deleteInspiration

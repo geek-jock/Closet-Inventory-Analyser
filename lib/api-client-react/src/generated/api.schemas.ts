@@ -600,3 +600,10 @@ export type ListSavedOutfitsParams = {
 worn?: boolean;
 };
 
+export type RepairInspirationImages200 = {
+  checked: number;
+  cleared: number;
+  repaired: number;
+  flagged: number;
+};
+

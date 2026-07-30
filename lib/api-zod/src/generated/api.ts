@@ -1065,6 +1065,18 @@ export const ListInspirationsResponse = zod.array(ListInspirationsResponseItem)
 
 
 /**
+ * For each saved inspiration whose imageUrl failed a health check (imageBroken: true), attempts to resolve a better image from the stored sourceUrl. Updates imageUrl and clears imageBroken on success, or leaves the flag set if no better image is found.
+ * @summary Scan and repair broken image URLs in the user's saved inspirations
+ */
+export const RepairInspirationImagesResponse = zod.object({
+  "checked": zod.number(),
+  "cleared": zod.number(),
+  "repaired": zod.number(),
+  "flagged": zod.number()
+})
+
+
+/**
  * @summary Delete an inspiration entry
  */
 export const DeleteInspirationParams = zod.object({

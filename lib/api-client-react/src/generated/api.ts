@@ -43,6 +43,7 @@ import type {
   ProcessImageInput,
   ProcessImageResult,
   RecommendationHistory,
+  RepairInspirationImages200,
   SavedOutfit,
   SavedOutfitInput,
   SavedOutfitUpdate,
@@ -2014,6 +2015,78 @@ export function useListInspirations<TData = Awaited<ReturnType<typeof listInspir
 
 
 
+
+export const getRepairInspirationImagesUrl = () => {
+
+
+
+
+  return `/api/inspiration/repair-images`
+}
+
+/**
+ * For each saved inspiration whose imageUrl failed a health check (imageBroken: true), attempts to resolve a better image from the stored sourceUrl. Updates imageUrl and clears imageBroken on success, or leaves the flag set if no better image is found.
+ * @summary Scan and repair broken image URLs in the user's saved inspirations
+ */
+export const repairInspirationImages = async ( options?: RequestInit): Promise<RepairInspirationImages200> => {
+
+  return customFetch<RepairInspirationImages200>(getRepairInspirationImagesUrl(),
+  {
+    ...options,
+    method: 'POST'
+
+
+  }
+);}
+
+
+
+
+
+export const getRepairInspirationImagesMutationOptions = <TError = ErrorType<ErrorEnvelope>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof repairInspirationImages>>, TError,void, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof repairInspirationImages>>, TError,void, TContext> => {
+
+const mutationKey = ['repairInspirationImages'];
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof repairInspirationImages>>, void> = () => {
+
+
+          return  repairInspirationImages(requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type RepairInspirationImagesMutationResult = NonNullable<Awaited<ReturnType<typeof repairInspirationImages>>>
+
+    export type RepairInspirationImagesMutationError = ErrorType<ErrorEnvelope>
+
+    /**
+ * @summary Scan and repair broken image URLs in the user's saved inspirations
+ */
+export const useRepairInspirationImages = <TError = ErrorType<ErrorEnvelope>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof repairInspirationImages>>, TError,void, TContext>, request?: SecondParameter<typeof customFetch>}
+ ): UseMutationResult<
+        Awaited<ReturnType<typeof repairInspirationImages>>,
+        TError,
+        void,
+        TContext
+      > => {
+      return useMutation(getRepairInspirationImagesMutationOptions(options));
+    }
 
 export const getDeleteInspirationUrl = (id: number,) => {
 

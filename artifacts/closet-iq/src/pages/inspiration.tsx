@@ -6,6 +6,7 @@ import {
   useAnalyzePinterestImage,
   useGetStyleProfile,
   useDeleteInspiration,
+  useRepairInspirationImages,
   PinterestAnalysisResult,
   InspirationReference,
   StyleConceptNode,
@@ -898,9 +899,19 @@ export default function InspirationPage() {
   const { uploadFile, isUploading } = useUpload();
   const analyzeMutation = useAnalyzePinterestImage();
   const urlAnalyzeMutation = useAnalyzeInspirationUrl();
+  const repairMutation = useRepairInspirationImages();
   const qc = useQueryClient();
 
   const { data: inspirations, isLoading } = useListInspirations();
+
+  const brokenCount = inspirations?.filter((i) => i.imageBroken).length ?? 0;
+  const [repairDismissed, setRepairDismissed] = useState(false);
+  const showRepairBanner = brokenCount > 0 && !repairDismissed && !repairMutation.isPending && !repairMutation.isSuccess;
+
+  const handleRepair = useCallback(async () => {
+    await repairMutation.mutateAsync();
+    qc.invalidateQueries({ queryKey: getListInspirationsQueryKey() });
+  }, [repairMutation, qc]);
 
   // ── Board job polling ──────────────────────────────────────────────────────
   const stopPolling = useCallback(() => {
@@ -1052,6 +1063,40 @@ export default function InspirationPage() {
           onDone={() => setBoardJob(null)}
           onRetry={handleRetryBoard}
         />
+      )}
+
+      {/* Broken-image repair banner */}
+      {showRepairBanner && (
+        <div className="flex items-center gap-3 border border-amber-200 bg-amber-50 px-4 py-3 animate-in fade-in duration-300">
+          <AlertCircle className="w-4 h-4 text-amber-500 shrink-0" />
+          <p className="text-sm text-amber-800 flex-1">
+            {brokenCount} saved image{brokenCount !== 1 ? "s" : ""} couldn't load — we can try to fix them automatically.
+          </p>
+          <Button
+            size="sm"
+            variant="outline"
+            className="text-xs h-7 border-amber-300 text-amber-800 hover:bg-amber-100 shrink-0"
+            onClick={handleRepair}
+          >
+            Repair
+          </Button>
+          <button
+            className="text-amber-400 hover:text-amber-600 shrink-0"
+            onClick={() => setRepairDismissed(true)}
+            aria-label="Dismiss"
+          >
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+      )}
+
+      {repairMutation.isSuccess && (repairMutation.data?.repaired ?? 0) + (repairMutation.data?.cleared ?? 0) > 0 && (
+        <div className="flex items-center gap-3 border border-emerald-200 bg-emerald-50 px-4 py-3 animate-in fade-in duration-300">
+          <CheckCircle2 className="w-4 h-4 text-emerald-500 shrink-0" />
+          <p className="text-sm text-emerald-800">
+            {(repairMutation.data?.repaired ?? 0) + (repairMutation.data?.cleared ?? 0)} image{((repairMutation.data?.repaired ?? 0) + (repairMutation.data?.cleared ?? 0)) !== 1 ? "s" : ""} repaired successfully.
+          </p>
+        </div>
       )}
 
       {/* Latest analysis result (single pins / uploads / shopping) */}
