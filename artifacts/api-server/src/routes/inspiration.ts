@@ -104,6 +104,150 @@ async function deduplicateInspirations(userId: string): Promise<number> {
   return deleteIds.length;
 }
 
+// ── Perceptual (visual) deduplication ─────────────────────────────────────────
+
+/**
+ * Downloads an image and computes a 64-bit difference hash (dhash).
+ * Resizes to 9×8 grayscale, then for each of the 8 rows compares each pixel
+ * to the one to its right — 1 bit if left is brighter, 0 otherwise.
+ * Returns null when the download or processing fails.
+ */
+async function computeDhash(imageUrl: string): Promise<bigint | null> {
+  try {
+    const res = await fetch(imageUrl, {
+      signal: AbortSignal.timeout(8_000),
+      headers: { "User-Agent": "Mozilla/5.0", "Referer": "https://www.pinterest.com/" },
+    });
+    if (!res.ok) return null;
+    const buf = Buffer.from(await res.arrayBuffer());
+    const { data } = await sharp(buf)
+      .resize(9, 8, { fit: "fill" })
+      .grayscale()
+      .raw()
+      .toBuffer({ resolveWithObject: true });
+    let hash = 0n;
+    for (let row = 0; row < 8; row++) {
+      for (let col = 0; col < 8; col++) {
+        const idx = row * 9 + col;
+        if ((data as unknown as Uint8Array)[idx] < (data as unknown as Uint8Array)[idx + 1]) {
+          hash |= 1n << BigInt(row * 8 + col);
+        }
+      }
+    }
+    return hash;
+  } catch {
+    return null;
+  }
+}
+
+function hammingDistance(a: bigint, b: bigint): number {
+  let diff = a ^ b;
+  let dist = 0;
+  while (diff > 0n) {
+    dist += Number(diff & 1n);
+    diff >>= 1n;
+  }
+  return dist;
+}
+
+/** Hamming distance threshold — ≤10 out of 64 bits → visually the same image. */
+const VISUAL_DEDUP_THRESHOLD = 10;
+
+/**
+ * Finds and deletes visually identical saves using perceptual hashing.
+ * When `candidateUrls` is provided, only those images are compared against the
+ * full set — used after a board import to check the new batch.
+ * When omitted, every save is compared (full wardrobe scan).
+ * Returns the number of rows deleted.
+ */
+async function deduplicateVisuallySimilar(
+  userId: string,
+  candidateUrls?: string[],
+): Promise<number> {
+  const allRefs = await db
+    .select({ id: pinterestReferencesTable.id, imageUrl: pinterestReferencesTable.imageUrl })
+    .from(pinterestReferencesTable)
+    .where(eq(pinterestReferencesTable.userId, userId));
+
+  if (allRefs.length < 2) return 0;
+
+  // Determine which rows need hash computation
+  const toHash = candidateUrls
+    ? allRefs.filter((r) => candidateUrls.includes(r.imageUrl))
+    : allRefs;
+
+  const CONCURRENCY = 8;
+  const hashMap = new Map<number, bigint>(); // id → dhash
+
+  for (let i = 0; i < toHash.length; i += CONCURRENCY) {
+    const batch = toHash.slice(i, i + CONCURRENCY);
+    const results = await Promise.allSettled(
+      batch.map(({ imageUrl }) => computeDhash(imageUrl)),
+    );
+    for (let j = 0; j < batch.length; j++) {
+      const r = results[j];
+      if (r.status === "fulfilled" && r.value !== null) {
+        hashMap.set(batch[j].id, r.value);
+      }
+    }
+  }
+
+  // When scanning only candidates, also compute hashes for the rest so we can
+  // compare candidates against existing saves
+  if (candidateUrls && candidateUrls.length > 0) {
+    const existing = allRefs.filter((r) => !candidateUrls.includes(r.imageUrl));
+    for (let i = 0; i < existing.length; i += CONCURRENCY) {
+      const batch = existing.slice(i, i + CONCURRENCY);
+      const results = await Promise.allSettled(
+        batch.map(({ imageUrl }) => computeDhash(imageUrl)),
+      );
+      for (let j = 0; j < batch.length; j++) {
+        const r = results[j];
+        if (r.status === "fulfilled" && r.value !== null) {
+          hashMap.set(batch[j].id, r.value);
+        }
+      }
+    }
+  }
+
+  const deleteIds: number[] = [];
+  const deleted = new Set<number>();
+
+  // For candidate-only mode, only examine pairs where at least one is a candidate
+  const candidateIds = candidateUrls
+    ? new Set(allRefs.filter((r) => candidateUrls.includes(r.imageUrl)).map((r) => r.id))
+    : null;
+
+  for (let i = 0; i < allRefs.length; i++) {
+    const { id: idA } = allRefs[i];
+    if (deleted.has(idA) || !hashMap.has(idA)) continue;
+    for (let j = i + 1; j < allRefs.length; j++) {
+      const { id: idB } = allRefs[j];
+      if (deleted.has(idB) || !hashMap.has(idB)) continue;
+      // In candidate mode, skip pairs where neither is a candidate
+      if (candidateIds && !candidateIds.has(idA) && !candidateIds.has(idB)) continue;
+      if (hammingDistance(hashMap.get(idA)!, hashMap.get(idB)!) <= VISUAL_DEDUP_THRESHOLD) {
+        // Keep the earlier (lower) ID; delete the later one
+        const drop = idA < idB ? idB : idA;
+        deleteIds.push(drop);
+        deleted.add(drop);
+      }
+    }
+  }
+
+  if (deleteIds.length > 0) {
+    await db
+      .delete(pinterestReferencesTable)
+      .where(
+        and(
+          eq(pinterestReferencesTable.userId, userId),
+          inArray(pinterestReferencesTable.id, deleteIds),
+        ),
+      );
+  }
+  return deleteIds.length;
+}
+
 // ── In-memory board import job store ─────────────────────────────────────────
 interface BoardJob {
   userId: string;
@@ -494,7 +638,7 @@ router.post("/inspiration/analyze-url", requireAuth, async (req, res): Promise<v
   try {
     if (sourceType === "pinterest_board") {
       // ── Board branch: queue async job, respond immediately ────────────────
-      const pinData = await fetchPinterestBoardImages(url, 50);
+      const pinData = await fetchPinterestBoardImages(url, 300);
 
       if (pinData.length === 0) {
         res.status(422).json({
@@ -504,8 +648,7 @@ router.post("/inspiration/analyze-url", requireAuth, async (req, res): Promise<v
         return;
       }
 
-      // Cap at 25 to keep AI cost reasonable; RSS usually gives up to 50
-      const toProcess: PinterestPinData[] = pinData.slice(0, 25);
+      const toProcess: PinterestPinData[] = pinData.slice(0, 300);
       const jobId = generateJobId();
 
       const job: BoardJob = {
@@ -540,6 +683,7 @@ router.post("/inspiration/analyze-url", requireAuth, async (req, res): Promise<v
       // ── Background processing ──────────────────────────────────────────────
       (async () => {
         const BATCH = 5;
+        const savedImageUrls: string[] = [];
         try {
           for (let i = 0; i < toProcess.length; i += BATCH) {
             const batch = toProcess.slice(i, i + BATCH);
@@ -561,6 +705,7 @@ router.post("/inspiration/analyze-url", requireAuth, async (req, res): Promise<v
                     })
                     .returning();
                   await upsertGraphNodes(userId, ref.id, analysis.styleDescriptors, analysis.contexts);
+                  savedImageUrls.push(imageUrl);
                   job.saved++;
                   // Clear any existing failure record for this image now that it succeeded
                   await db
@@ -588,8 +733,9 @@ router.post("/inspiration/analyze-url", requireAuth, async (req, res): Promise<v
             );
           }
           job.status = "done";
-          // Remove duplicates created by re-importing the same board, then repair broken images
+          // URL-dedup → visual dedup (newly saved batch against all) → image repair
           deduplicateInspirations(userId)
+            .then(() => deduplicateVisuallySimilar(userId, savedImageUrls))
             .then(() => repairInspirationImages(userId))
             .catch((err) => console.error("post-board dedup/repair error:", err));
           // Prune failure records older than 30 days for this user
@@ -966,6 +1112,16 @@ router.post("/inspiration/deduplicate", requireAuth, async (req, res): Promise<v
   const userId = getUserId(req);
   const removed = await deduplicateInspirations(userId);
   res.json({ removed });
+});
+
+/** POST /inspiration/deduplicate-visual — full perceptual-hash scan of all saves */
+router.post("/inspiration/deduplicate-visual", requireAuth, async (req, res): Promise<void> => {
+  const userId = getUserId(req);
+  // Respond immediately; scan runs in the background
+  res.json({ status: "scanning" });
+  deduplicateVisuallySimilar(userId)
+    .then((removed) => console.log(`[visual-dedup] ${userId}: removed ${removed}`))
+    .catch((err) => console.error("[visual-dedup] error:", err));
 });
 
 // ── GET /inspiration/board-status/:jobId ─────────────────────────────────────
