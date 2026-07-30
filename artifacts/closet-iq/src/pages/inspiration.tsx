@@ -2449,10 +2449,28 @@ function SavesTab({
   onDelete: (id: number) => void;
   initialOpenId?: number;
 }) {
+  const qc = useQueryClient();
   const [selectedInspiration, setSelectedInspiration] = useState<InspirationItem | null>(null);
   const [filterOpen, setFilterOpen] = useState(false);
   const [filterSourceTypes, setFilterSourceTypes] = useState<Set<string>>(new Set());
   const [filterTags, setFilterTags] = useState<Set<string>>(new Set());
+  const [dedupState, setDedupState] = useState<"idle" | "scanning" | "done">("idle");
+
+  const handleDedup = async () => {
+    if (dedupState === "scanning") return;
+    setDedupState("scanning");
+    try {
+      await fetch("/api/inspiration/deduplicate-visual", { method: "POST" });
+      // Give the background scan ~8 s then refresh — it's async server-side
+      setTimeout(() => {
+        qc.invalidateQueries({ queryKey: getListInspirationsQueryKey() });
+        setDedupState("done");
+        setTimeout(() => setDedupState("idle"), 3000);
+      }, 8000);
+    } catch {
+      setDedupState("idle");
+    }
+  };
 
   const availableSaveSourceTypes = useMemo(() => {
     const types = new Set<string>();
@@ -2543,17 +2561,42 @@ function SavesTab({
             </button>
           )}
         </div>
-        <button
-          onClick={() => setFilterOpen(true)}
-          className={`shrink-0 flex items-center gap-1.5 px-3 py-1.5 border transition-colors text-[10px] uppercase tracking-widest ${
-            hasActiveSavesFilters
-              ? "border-foreground bg-foreground text-background"
-              : "border-border text-muted-foreground hover:border-foreground/40 hover:text-foreground"
-          }`}
-        >
-          <SlidersHorizontal className="w-3 h-3" />
-          Filter{hasActiveSavesFilters ? ` (${filterSourceTypes.size + filterTags.size})` : ""}
-        </button>
+        <div className="flex items-center gap-2 shrink-0">
+          {/* Clean up duplicates */}
+          <button
+            onClick={handleDedup}
+            disabled={dedupState === "scanning"}
+            className={`flex items-center gap-1.5 px-3 py-1.5 border transition-colors text-[10px] uppercase tracking-widest ${
+              dedupState === "done"
+                ? "border-foreground/30 text-foreground/50"
+                : dedupState === "scanning"
+                ? "border-border text-muted-foreground cursor-wait"
+                : "border-border text-muted-foreground hover:border-foreground/40 hover:text-foreground"
+            }`}
+            title="Scan all saves for visually identical images and remove duplicates"
+          >
+            {dedupState === "scanning" ? (
+              <Loader2 className="w-3 h-3 animate-spin" />
+            ) : dedupState === "done" ? (
+              <Check className="w-3 h-3" />
+            ) : (
+              <Sparkles className="w-3 h-3" />
+            )}
+            {dedupState === "scanning" ? "Scanning…" : dedupState === "done" ? "Done" : "Dedup"}
+          </button>
+
+          <button
+            onClick={() => setFilterOpen(true)}
+            className={`flex items-center gap-1.5 px-3 py-1.5 border transition-colors text-[10px] uppercase tracking-widest ${
+              hasActiveSavesFilters
+                ? "border-foreground bg-foreground text-background"
+                : "border-border text-muted-foreground hover:border-foreground/40 hover:text-foreground"
+            }`}
+          >
+            <SlidersHorizontal className="w-3 h-3" />
+            Filter{hasActiveSavesFilters ? ` (${filterSourceTypes.size + filterTags.size})` : ""}
+          </button>
+        </div>
       </div>
 
       {displayInspirations.length === 0 && hasActiveSavesFilters ? (
