@@ -387,8 +387,38 @@ export interface PinterestPinData {
 // ── Pinterest internal API (full board pagination) ────────────────────────────
 
 /**
+ * Walk a parsed JSON value (depth-limited) looking for the first object that
+ * has both `id` (a numeric string ≥10 digits) and `pin_count` (positive number).
+ * That object is the Pinterest board descriptor.
+ */
+function findBoardObject(
+  value: unknown,
+  depth = 0,
+): { boardId: string; pinCount: number } | null {
+  if (depth > 8 || value === null || typeof value !== "object") return null;
+  const obj = value as Record<string, unknown>;
+
+  // Check if this node looks like a board
+  if (
+    typeof obj.id === "string" &&
+    /^\d{10,}$/.test(obj.id) &&
+    typeof obj.pin_count === "number" &&
+    obj.pin_count > 0
+  ) {
+    return { boardId: obj.id, pinCount: obj.pin_count };
+  }
+
+  // Recurse into array elements and object values
+  for (const child of Object.values(obj)) {
+    const found = findBoardObject(child, depth + 1);
+    if (found) return found;
+  }
+  return null;
+}
+
+/**
  * Fetch a Pinterest board page and extract the numeric board_id + pin_count
- * embedded in the `__PWS_INITIAL_DATA__` or `__PWS_DATA__` script tag.
+ * embedded in the `__PWS_DATA__` script tag.
  * Returns null when the board is private or the page structure is unrecognised.
  */
 async function extractPinterestBoardMeta(
@@ -403,20 +433,34 @@ async function extractPinterestBoardMeta(
     if (!res.ok) return null;
     const html = await res.text();
 
-    // Board id: try several layout variants Pinterest uses
-    const boardIdMatch =
-      html.match(/"boardId"\s*:\s*"(\d+)"/) ??            // newer layout
-      html.match(/"board_id"\s*:\s*"(\d+)"/) ??            // API references
-      html.match(/"(\d{10,})"\s*:\s*\{"id"\s*:\s*"\1"/) ?? // Redux boards map key
-      html.match(/"id"\s*:\s*"(\d{10,})"\s*,\s*"pin_count"/); // id adjacent to pin_count
+    // Pinterest embeds board data in a <script id="__PWS_DATA__"> tag.
+    // Parse it as JSON and walk the tree for an object with both `id` and `pin_count`.
+    const scriptMatch = html.match(/<script[^>]+id="__PWS_DATA__"[^>]*>([\s\S]*?)<\/script>/);
+    if (scriptMatch?.[1]) {
+      try {
+        const data = JSON.parse(scriptMatch[1]);
+        const found = findBoardObject(data);
+        if (found) {
+          console.log(`[pinterest] meta extracted: boardId=${found.boardId} pinCount=${found.pinCount}`);
+          return found;
+        }
+      } catch {
+        // JSON parse failed — fall through to regex
+      }
+    }
 
-    const boardId = boardIdMatch?.[1] ?? null;
-    if (!boardId) return null;
+    // Regex fallback: look for "id":"DIGITS" within 600 chars before "pin_count"
+    // (The id field is often 300+ chars before pin_count in the raw HTML.)
+    const regexMatch = html.match(/"id"\s*:\s*"(\d{10,})"[\s\S]{0,600}"pin_count"\s*:\s*(\d+)/);
+    if (regexMatch) {
+      const boardId = regexMatch[1];
+      const pinCount = parseInt(regexMatch[2], 10);
+      console.log(`[pinterest] meta via regex fallback: boardId=${boardId} pinCount=${pinCount}`);
+      return { boardId, pinCount };
+    }
 
-    const pinCountMatch = html.match(/"pin_count"\s*:\s*(\d+)/);
-    const pinCount = pinCountMatch ? parseInt(pinCountMatch[1], 10) : 0;
-
-    return { boardId, pinCount };
+    console.log("[pinterest] meta extraction failed — no board object found in page");
+    return null;
   } catch {
     return null;
   }
@@ -496,11 +540,12 @@ async function fetchPinterestBoardPaginated(
     }
 
     const nextBookmark = resp.bookmark;
-    if (
-      !nextBookmark ||
-      nextBookmark === "-end-" ||
-      pins.length === 0
-    ) break;
+    const pageNum = bookmark === undefined ? 1 : (results.length / 25 + 1) | 0;
+    console.log(
+      `[pinterest] page ${pageNum}: ${pins.length} pins collected, bookmark=${String(nextBookmark).slice(0, 40)}`,
+    );
+
+    if (!nextBookmark || nextBookmark === "-end-" || pins.length === 0) break;
     bookmark = nextBookmark as string;
   }
 
@@ -579,10 +624,23 @@ export async function fetchPinterestBoardImages(
 ): Promise<PinterestPinData[]> {
   if (!isSafeExternalUrl(url)) return [];
 
+  // Strip invite-code / sender params added by pin.it share links so they
+  // don't interfere with the board page fetch or the BoardFeedResource API.
+  const cleanUrl = (() => {
+    try {
+      const u = new URL(url);
+      u.searchParams.delete("invite_code");
+      u.searchParams.delete("sender");
+      return u.toString();
+    } catch {
+      return url;
+    }
+  })();
+
   // 1. Full paginated fetch via Pinterest's internal XHR API
-  const meta = await extractPinterestBoardMeta(url);
+  const meta = await extractPinterestBoardMeta(cleanUrl);
   if (meta) {
-    const paginated = await fetchPinterestBoardPaginated(url, meta.boardId, limit);
+    const paginated = await fetchPinterestBoardPaginated(cleanUrl, meta.boardId, limit);
     if (paginated.length > 0) {
       console.log(`[pinterest] paginated API: ${paginated.length} pins (board ${meta.boardId}, reported pin_count=${meta.pinCount})`);
       return paginated;
@@ -590,7 +648,7 @@ export async function fetchPinterestBoardImages(
   }
 
   // 2. RSS fallback — gives pin URLs but only ~25 most-recent pins
-  const rssResults = await fetchPinterestBoardViaRss(url);
+  const rssResults = await fetchPinterestBoardViaRss(cleanUrl);
   if (rssResults.length > 0) {
     console.log(`[pinterest] RSS fallback: ${rssResults.length} pins`);
     return rssResults.slice(0, limit);
@@ -598,7 +656,7 @@ export async function fetchPinterestBoardImages(
 
   // 3. HTML regex scraping — no pin URLs, very few pins
   try {
-    const res = await safeFetch(url, {
+    const res = await safeFetch(cleanUrl, {
       headers: FETCH_HEADERS,
       signal: AbortSignal.timeout(12_000),
     });
