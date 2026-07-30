@@ -2266,7 +2266,7 @@ function PiecesTab({
             <div key={cat} className="space-y-3">
               <div className="flex items-center gap-3">
                 <h3 className="text-[11px] font-medium text-muted-foreground uppercase tracking-widest">
-                  {cat}
+                  {CATEGORY_DISPLAY_LABELS[cat] ?? cat}
                 </h3>
                 <div className="flex-1 h-px bg-border" />
                 <span className="text-[10px] text-muted-foreground">{items.length}</span>
@@ -2580,11 +2580,26 @@ function SavesTab({
 
 function detectPieceCategory(label: string): PieceCategory {
   const l = label.toLowerCase();
-  // Dresses checked first so "sundress" doesn't fall into Tops
+
+  // Swimwear — before Bottoms because "boardshort" contains "short"
+  if (/swim|bikini|swimsuit|one.piece|boardshort|wetsuit/.test(l)) return "Swimwear";
+
+  // Gym — before Tops (sports bra overlap) and Bottoms (legging overlap)
+  if (/\bgym\b|sports?\s*bra|activewear|athletic|workout|legging/.test(l)) return "Gym";
+
+  // Dresses — before Tops so "sundress" / "maxi dress" don't fall through
   // "maxi" alone is too broad (matches "maxi skirt") — require "maxi dress" / "maxi gown"
   if (/\bdress\b|gown|romper|jumpsuit|playsuit|sundress|slip.dress|shift.dress|maxi.dress|mini.dress/.test(l)) return "Dresses";
-  if (/shirt|blouse|top|sweater|turtleneck|crop|jacket|blazer|coat|cardigan|hoodie|vest|pullover|tank|tee|t-shirt|jumper|knitwear/.test(l)) return "Tops";
-  if (/pant|jean|trouser|skirt|short|legging|culotte|jogger|palazzo|wide.leg|flare|cargo|denim/.test(l)) return "Bottoms";
+
+  // Outerwear — before Tops because jacket / blazer / coat all overlap
+  if (/coat|trench|puffer|parka|anorak|outerwear|overcoat|\bjacket\b|\bblazer\b/.test(l)) return "Outerwear";
+
+  // Tops — jacket, blazer, coat removed (caught above)
+  if (/shirt|blouse|top|sweater|turtleneck|crop|cardigan|hoodie|vest|pullover|tank|tee|t-shirt|jumper|knitwear/.test(l)) return "Tops";
+
+  // Bottoms — legging removed (caught by Gym above)
+  if (/pant|jean|trouser|skirt|short|culotte|jogger|palazzo|wide.leg|flare|cargo|denim/.test(l)) return "Bottoms";
+
   if (/shoe|boot|sneaker|heel|loafer|sandal|mule|pump|flat|wedge|stiletto|oxford|platform|slipper/.test(l)) return "Footwear";
   if (/bag|purse|tote|clutch|backpack|handbag|satchel|crossbody|minaudière/.test(l)) return "Bags";
   if (/belt|scarf|hat|cap|beret|jewelry|jewellery|necklace|earring|bracelet|watch|sunglass|glove|ring|brooch|cuff|headband/.test(l)) return "Accessories";
@@ -2801,3 +2816,9 @@ function PieceTile({
 const PIECE_CATEGORY_ORDER: PieceCategory[] = [
   "Tops", "Bottoms", "Dresses", "Outerwear", "Footwear", "Bags", "Accessories", "Gym", "Swimwear", "Other",
 ];
+
+/** Human-readable section header labels that differ from the internal category key */
+const CATEGORY_DISPLAY_LABELS: Partial<Record<PieceCategory, string>> = {
+  Outerwear: "Outerwear & Coats",
+  Gym: "Gym Wear",
+};
