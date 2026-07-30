@@ -1,6 +1,7 @@
 import { Router, type IRouter } from "express";
 import { eq, desc } from "drizzle-orm";
 import { db, recommendationHistoryTable, wardrobeItemsTable, styleConceptNodesTable } from "@workspace/db";
+import { toPublicItem } from "../lib/wardrobePublic";
 import { requireAuth, getUserId } from "../lib/auth";
 import {
   GenerateOutfitsBody,
@@ -39,8 +40,11 @@ function populateItems(
   itemMap: Map<number, WardrobeRow>,
 ) {
   return raw
-    .map((i) => ({ ...i, wardrobeItem: itemMap.get(i.wardrobeItemId) }))
-    .filter((i): i is typeof i & { wardrobeItem: WardrobeRow } => !!i.wardrobeItem);
+    .map((i) => {
+      const w = itemMap.get(i.wardrobeItemId);
+      return { ...i, wardrobeItem: w ? toPublicItem(w) : undefined };
+    })
+    .filter((i): i is typeof i & { wardrobeItem: NonNullable<ReturnType<typeof toPublicItem<WardrobeRow>>> } => !!i.wardrobeItem);
 }
 
 // ── POST /outfits/generate ────────────────────────────────────────────────────

@@ -1,4 +1,4 @@
-import { pgTable, text, integer, timestamp, index } from "drizzle-orm/pg-core";
+import { pgTable, text, integer, timestamp, index, vector } from "drizzle-orm/pg-core";
 import { createInsertSchema } from "drizzle-zod";
 import { z } from "zod/v4";
 
@@ -20,6 +20,8 @@ export const wardrobeItemsTable = pgTable(
     styleDescriptors: text("style_descriptors").array().notNull().default([]),
     lastWornAt: timestamp("last_worn_at", { withTimezone: true }),
     wornCount: integer("worn_count").notNull().default(0),
+    embeddingVector: vector("embedding_vector", { dimensions: 1536 }),
+    embeddingText: text("embedding_text"),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow().$onUpdate(() => new Date()),
   },

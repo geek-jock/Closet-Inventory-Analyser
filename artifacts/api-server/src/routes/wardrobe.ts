@@ -1,6 +1,8 @@
 import { Router, type IRouter } from "express";
 import { eq, and, sql } from "drizzle-orm";
 import { db, wardrobeItemsTable } from "@workspace/db";
+import type { WardrobeItem } from "@workspace/db";
+import { wardrobePublicColumns, toPublicItem } from "../lib/wardrobePublic";
 import {
   CreateWardrobeItemBody,
   UpdateWardrobeItemBody,
@@ -15,9 +17,33 @@ import { requireAuth, getUserId } from "../lib/auth";
 import { ObjectNotFoundError, ObjectStorageService } from "../lib/objectStorage";
 import { ObjectPermission } from "../lib/objectAcl";
 import { openai, removeImageBackground, removeImageBackgroundWithRaw } from "@workspace/integrations-openai-ai-server";
+import { buildItemEmbeddingText, embedText, cosineSimilarity } from "../lib/embeddings";
 
 const router: IRouter = Router();
 const objectStorageService = new ObjectStorageService();
+
+/**
+ * Fire-and-forget: compute and persist an embedding for the given item.
+ * Skips if the item's embedding is already up-to-date.
+ */
+function scheduleEmbedding(item: WardrobeItem): void {
+  const expectedText = buildItemEmbeddingText(item);
+  if (item.embeddingText === expectedText && item.embeddingVector !== null) {
+    return; // already current
+  }
+
+  Promise.resolve()
+    .then(async () => {
+      const embeddingVector = await embedText(expectedText);
+      await db
+        .update(wardrobeItemsTable)
+        .set({ embeddingVector, embeddingText: expectedText })
+        .where(eq(wardrobeItemsTable.id, item.id));
+    })
+    .catch((err) => {
+      console.error(`[embeddings] Failed to embed wardrobe item ${item.id}:`, err);
+    });
+}
 
 // ── GET /wardrobe ─────────────────────────────────────────────────────────────
 router.get("/wardrobe", requireAuth, async (req, res): Promise<void> => {
@@ -49,7 +75,7 @@ router.get("/wardrobe", requireAuth, async (req, res): Promise<void> => {
 
   const [items, countResult] = await Promise.all([
     db
-      .select()
+      .select(wardrobePublicColumns)
       .from(wardrobeItemsTable)
       .where(and(...conditions))
       .limit(limit ?? 50)
@@ -78,7 +104,10 @@ router.post("/wardrobe", requireAuth, async (req, res): Promise<void> => {
     .values({ ...parsed.data, userId })
     .returning();
 
-  res.status(201).json(item);
+  // Background: embed the new item so future searches are fast
+  scheduleEmbedding(item);
+
+  res.status(201).json(toPublicItem(item));
 });
 
 // ── GET /wardrobe/stats ───────────────────────────────────────────────────────
@@ -118,7 +147,7 @@ router.get("/wardrobe/insights", requireAuth, async (req, res): Promise<void> =>
 
   const [unwornItems, mostWornItems, forgottenTreasures, topRatedOutfitItems] = await Promise.all([
     db
-      .select()
+      .select(wardrobePublicColumns)
       .from(wardrobeItemsTable)
       .where(
         and(
@@ -128,19 +157,19 @@ router.get("/wardrobe/insights", requireAuth, async (req, res): Promise<void> =>
       )
       .limit(10),
     db
-      .select()
+      .select(wardrobePublicColumns)
       .from(wardrobeItemsTable)
       .where(and(eq(wardrobeItemsTable.userId, userId), sql`${wardrobeItemsTable.wornCount} > 0`))
       .orderBy(sql`${wardrobeItemsTable.wornCount} DESC`)
       .limit(10),
     db
-      .select()
+      .select(wardrobePublicColumns)
       .from(wardrobeItemsTable)
       .where(and(eq(wardrobeItemsTable.userId, userId), eq(wardrobeItemsTable.wornCount, 0)))
       .orderBy(wardrobeItemsTable.createdAt)
       .limit(10),
     db
-      .select()
+      .select(wardrobePublicColumns)
       .from(wardrobeItemsTable)
       .where(and(eq(wardrobeItemsTable.userId, userId), sql`${wardrobeItemsTable.lastWornAt} IS NOT NULL`))
       .orderBy(sql`${wardrobeItemsTable.lastWornAt} DESC`)
@@ -343,7 +372,8 @@ Return only valid JSON. Use null for unknown fields, empty arrays for unknown ar
 });
 
 // ── POST /wardrobe/search ─────────────────────────────────────────────────────
-// Semantic natural-language search using GPT-4o to rank wardrobe items.
+// Semantic natural-language search using cached embeddings + cosine similarity.
+// Falls back to GPT ranking when fewer than half of items have embeddings.
 router.post("/wardrobe/search", requireAuth, async (req, res): Promise<void> => {
   const userId = getUserId(req);
   const parsed = SemanticSearchWardrobeBody.safeParse(req.body);
@@ -354,7 +384,7 @@ router.post("/wardrobe/search", requireAuth, async (req, res): Promise<void> => 
 
   const { query } = parsed.data;
 
-  // Fetch all items for this user so GPT can rank them
+  // Fetch all items for this user
   const allItems = await db
     .select()
     .from(wardrobeItemsTable)
@@ -366,7 +396,56 @@ router.post("/wardrobe/search", requireAuth, async (req, res): Promise<void> => 
     return;
   }
 
-  // Build compact text summaries for each item
+  // Determine how many items already have embeddings cached
+  const embeddedItems = allItems.filter((item) => item.embeddingVector !== null);
+  const coverageRatio = embeddedItems.length / allItems.length;
+
+  // ── Fast path: cosine similarity via cached embeddings ────────────────────
+  // Use embeddings when at least half of items are covered.
+  if (coverageRatio >= 0.5) {
+    try {
+      // Embed the query with the same model used for items
+      const queryVector = await embedText(query);
+
+      // Items without an embedding fall back to 0 similarity (won't appear unless threshold is very low)
+      const scored = allItems.map((item) => {
+        const similarity =
+          item.embeddingVector !== null
+            ? cosineSimilarity(queryVector, item.embeddingVector as number[])
+            : -1;
+        return { item, similarity };
+      });
+
+      // Keep items above a relevance threshold, sorted by descending similarity
+      const SIMILARITY_THRESHOLD = 0.25;
+      const rankedItems = scored
+        .filter(({ similarity }) => similarity >= SIMILARITY_THRESHOLD)
+        .sort((a, b) => b.similarity - a.similarity)
+        .map(({ item }) => item);
+
+      // Schedule background embedding for any items still missing one
+      for (const item of allItems) {
+        if (item.embeddingVector === null) {
+          scheduleEmbedding(item);
+        }
+      }
+
+      res.json({ items: rankedItems.map(toPublicItem), total: rankedItems.length });
+      return;
+    } catch (error) {
+      // Embedding call failed — fall through to GPT fallback
+      console.error("[search] Embedding similarity failed, falling back to GPT:", error);
+    }
+  } else {
+    // Coverage too low — schedule embeddings in the background for all un-embedded items
+    for (const item of allItems) {
+      if (item.embeddingVector === null) {
+        scheduleEmbedding(item);
+      }
+    }
+  }
+
+  // ── Slow path: GPT-4o ranking ─────────────────────────────────────────────
   const summaries = allItems.map((item) => {
     const parts: string[] = [`ID:${item.id}`, item.category];
     if (item.colors?.length) parts.push(`colors:${item.colors.join(",")}`);
@@ -411,13 +490,12 @@ router.post("/wardrobe/search", requireAuth, async (req, res): Promise<void> => 
       ? (result.ids as unknown[]).filter((id): id is number => typeof id === "number")
       : [];
 
-    // Preserve GPT's ranking order
     const itemById = new Map(allItems.map((item) => [item.id, item]));
     const rankedItems = rankedIds
       .map((id) => itemById.get(id))
       .filter((item): item is NonNullable<typeof item> => item !== undefined);
 
-    res.json({ items: rankedItems, total: rankedItems.length });
+    res.json({ items: rankedItems.map(toPublicItem), total: rankedItems.length });
   } catch (error) {
     (req as any).log?.error?.({ err: error }, "Semantic search OpenAI call failed");
     console.error("semantic search error:", error);
@@ -435,7 +513,7 @@ router.get("/wardrobe/:id", requireAuth, async (req, res): Promise<void> => {
   }
 
   const [item] = await db
-    .select()
+    .select(wardrobePublicColumns)
     .from(wardrobeItemsTable)
     .where(and(eq(wardrobeItemsTable.id, params.data.id), eq(wardrobeItemsTable.userId, userId)));
 
@@ -478,7 +556,10 @@ router.patch("/wardrobe/:id", requireAuth, async (req, res): Promise<void> => {
     return;
   }
 
-  res.json(item);
+  // Background: re-embed if clothing attributes changed
+  scheduleEmbedding(item);
+
+  res.json(toPublicItem(item));
 });
 
 // ── POST /wardrobe/:id/reprocess ──────────────────────────────────────────────
@@ -546,7 +627,7 @@ router.post("/wardrobe/:id/reprocess", requireAuth, async (req, res): Promise<vo
       .where(and(eq(wardrobeItemsTable.id, params.data.id), eq(wardrobeItemsTable.userId, userId)))
       .returning();
 
-    res.json(updated);
+    res.json(toPublicItem(updated));
   } catch (error) {
     (req as any).log?.error?.({ err: error }, "Failed to reprocess image");
     console.error("reprocess error:", error);

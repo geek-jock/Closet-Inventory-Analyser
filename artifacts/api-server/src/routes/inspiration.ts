@@ -14,6 +14,7 @@ import {
   styleConceptNodesTable,
 } from "@workspace/db";
 import { requireAuth, getUserId } from "../lib/auth";
+import { toPublicItem } from "../lib/wardrobePublic";
 import { openai } from "@workspace/integrations-openai-ai-server";
 import {
   detectUrlType,
@@ -21,6 +22,7 @@ import {
   resolvePrimaryImage,
   fetchPinterestBoardImages,
   fetchImageAsBase64,
+  fetchOgImage,
   type PinterestPinData,
 } from "../lib/urlExtraction";
 import { upsertConceptNode, insertInspirationEdges } from "../lib/styleGraph";
@@ -329,6 +331,109 @@ Rules:
   };
 }
 
+async function analyzePinterestBoard(
+  boardUrl: string,
+  wardrobeItems: WardrobeRow[],
+): Promise<{
+  coverImageUrl: string | null;
+  styleDescriptors: string[];
+  boardSummary: {
+    pinCount: number;
+    analysedCount: number;
+    recurringConcepts: string[];
+    topMatchingItemIds: number[];
+    explanation: string;
+  };
+}> {
+  // Fetch pin image URLs from the board page
+  const [pinImages, coverImage] = await Promise.all([
+    fetchPinterestBoardImages(boardUrl, 10),
+    fetchOgImage(boardUrl),
+  ]);
+
+  const imagesToAnalyse = pinImages.slice(0, 8).map((p) => p.imageUrl);
+  const totalPinCount = pinImages.length;
+
+  if (imagesToAnalyse.length === 0 && !coverImage) {
+    return {
+      coverImageUrl: null,
+      styleDescriptors: [],
+      boardSummary: {
+        pinCount: 0,
+        analysedCount: 0,
+        recurringConcepts: [],
+        topMatchingItemIds: [],
+        explanation: "Could not extract images from this board.",
+      },
+    };
+  }
+
+  // Use cover image if no individual pins were found
+  const imageSources: string[] = imagesToAnalyse.length > 0 ? imagesToAnalyse : (coverImage ? [coverImage] : []);
+
+  // Download images in parallel
+  const imageData = await Promise.all(imageSources.map((url) => buildImagePart(url)));
+
+  const itemDescriptions = wardrobeItems.map(describeItem);
+  const wardrobeContext =
+    wardrobeItems.length > 0
+      ? `\nUser wardrobe:\n${JSON.stringify(itemDescriptions)}`
+      : "\nUser has no wardrobe items yet.";
+
+  const aiResponse = await openai.chat.completions.create({
+    model: "gpt-5",
+    response_format: { type: "json_object" },
+    max_completion_tokens: 1500,
+    messages: [
+      {
+        role: "system",
+        content:
+          "You are an expert AI fashion stylist. Analyse a collection of Pinterest board images and identify the recurring style themes. Return only valid JSON.",
+      },
+      {
+        role: "user",
+        content: [
+          ...imageData,
+          {
+            type: "text",
+            text: `These ${imageData.length} images are from a Pinterest style board.${wardrobeContext}
+
+Analyse all images together and return JSON:
+{
+  "recurringConcepts": ["4-8 style concepts that appear consistently across the board"],
+  "styleDescriptors": ["3-5 short aesthetic tags summarising the board's overall vibe"],
+  "topMatchingItemIds": [<up to 5 wardrobe item IDs that best fit this board's aesthetic>],
+  "explanation": "2-3 sentences describing the board's overall aesthetic and how the user's wardrobe connects to it"
+}
+Rules:
+- topMatchingItemIds must only use IDs from the provided wardrobe list
+- recurringConcepts should capture the dominant visual style themes across all images`,
+          },
+        ],
+      },
+    ],
+  });
+
+  const raw = JSON.parse(aiResponse.choices[0]?.message?.content ?? "{}") as {
+    recurringConcepts?: string[];
+    styleDescriptors?: string[];
+    topMatchingItemIds?: number[];
+    explanation?: string;
+  };
+
+  const validIds = new Set(wardrobeItems.map((i) => i.id));
+  return {
+    coverImageUrl: imageSources[0] ?? null,
+    styleDescriptors: Array.isArray(raw.styleDescriptors) ? raw.styleDescriptors : [],
+    boardSummary: {
+      pinCount: totalPinCount || imagesToAnalyse.length,
+      analysedCount: imagesToAnalyse.length,
+      recurringConcepts: Array.isArray(raw.recurringConcepts) ? raw.recurringConcepts : [],
+      topMatchingItemIds: (raw.topMatchingItemIds ?? []).filter((id) => validIds.has(id)),
+      explanation: typeof raw.explanation === "string" ? raw.explanation : "",
+    },
+  };
+}
 
 // ── POST /inspiration/analyze-url ─────────────────────────────────────────────
 router.post("/inspiration/analyze-url", requireAuth, async (req, res): Promise<void> => {
@@ -445,7 +550,6 @@ router.post("/inspiration/analyze-url", requireAuth, async (req, res): Promise<v
                       recreatedItems: analysis.recreatedItems,
                       missingPieces: analysis.missingPieces,
                       analysisExplanation: analysis.explanation,
-                      // Use individual pin URL if available, otherwise the board URL
                       sourceUrl: pinUrl ?? url,
                       sourceType: "pinterest_pin",
                     })
@@ -460,14 +564,10 @@ router.post("/inspiration/analyze-url", requireAuth, async (req, res): Promise<v
               }),
             );
           }
-          // ── Deduplicate across all saved inspirations for this user ──────
-          await deduplicateInspirations(userId);
-
           job.status = "done";
         } catch {
           job.status = "failed";
         } finally {
-          // Clean up job after 15 minutes
           setTimeout(() => boardJobs.delete(jobId), 15 * 60 * 1000);
         }
       })();
@@ -493,12 +593,9 @@ router.post("/inspiration/analyze-url", requireAuth, async (req, res): Promise<v
           userId,
           imageUrl,
           styleDescriptors: shoppingResult.styleDescriptors,
-          recreatedItems: [],
-          missingPieces: [],
-          analysisExplanation: shoppingResult.shoppingData.explanation,
+          shoppingData: shoppingResult.shoppingData,
           sourceUrl: url,
           sourceType: "shopping",
-          shoppingData: shoppingResult.shoppingData,
         })
         .returning();
 
@@ -546,10 +643,10 @@ router.post("/inspiration/analyze-url", requireAuth, async (req, res): Promise<v
     );
 
     const wardrobeMap = new Map(wardrobeItems.map((i) => [i.id, i]));
-    const populatedRecreated = outfitResult.recreatedItems.map((item) => ({
-      ...item,
-      wardrobeItem: wardrobeMap.get(item.wardrobeItemId),
-    }));
+    const populatedRecreated = outfitResult.recreatedItems.map((item) => {
+      const w = wardrobeMap.get(item.wardrobeItemId);
+      return { ...item, wardrobeItem: w ? toPublicItem(w) : undefined };
+    });
 
     res.json({
       referenceId: ref.id,
@@ -632,10 +729,10 @@ router.get("/inspiration", requireAuth, async (req, res): Promise<void> => {
 
   const populated = refs.map((ref) => ({
     ...ref,
-    recreatedItems: (ref.recreatedItems ?? []).map((item) => ({
-      ...item,
-      wardrobeItem: wardrobeMap.get(item.wardrobeItemId),
-    })),
+    recreatedItems: (ref.recreatedItems ?? []).map((item) => {
+      const w = wardrobeMap.get(item.wardrobeItemId);
+      return { ...item, wardrobeItem: w ? toPublicItem(w) : undefined };
+    }),
   }));
 
   res.json(populated);

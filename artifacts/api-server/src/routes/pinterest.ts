@@ -1,6 +1,7 @@
 import { Router, type IRouter } from "express";
 import { eq, and } from "drizzle-orm";
 import { db, pinterestReferencesTable, wardrobeItemsTable } from "@workspace/db";
+import { toPublicItem } from "../lib/wardrobePublic";
 import { requireAuth, getUserId } from "../lib/auth";
 import { AnalyzePinterestImageBody, DeletePinterestReferenceParams } from "@workspace/api-zod";
 import { openai } from "@workspace/integrations-openai-ai-server";
@@ -48,10 +49,10 @@ router.get("/pinterest", requireAuth, async (req, res): Promise<void> => {
 
   const populated = refs.map((ref) => ({
     ...ref,
-    recreatedItems: (ref.recreatedItems ?? []).map((item) => ({
-      ...item,
-      wardrobeItem: wardrobeMap.get(item.wardrobeItemId),
-    })),
+    recreatedItems: (ref.recreatedItems ?? []).map((item) => {
+      const w = wardrobeMap.get(item.wardrobeItemId);
+      return { ...item, wardrobeItem: w ? toPublicItem(w) : undefined };
+    }),
   }));
 
   res.json(populated);
@@ -239,10 +240,10 @@ Rules:
 
   // Populate wardrobe item details for the response
   const wardrobeMap = new Map(wardrobeItems.map((i) => [i.id, i]));
-  const populatedRecreated = recreatedItems.map((item) => ({
-    ...item,
-    wardrobeItem: wardrobeMap.get(item.wardrobeItemId),
-  }));
+  const populatedRecreated = recreatedItems.map((item) => {
+    const w = wardrobeMap.get(item.wardrobeItemId);
+    return { ...item, wardrobeItem: w ? toPublicItem(w) : undefined };
+  });
 
   res.json({
     referenceId: ref.id,

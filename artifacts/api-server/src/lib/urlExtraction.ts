@@ -2,6 +2,7 @@
  * Utilities for detecting URL source types and extracting primary images.
  */
 
+import dns from "node:dns/promises";
 import type { InspirationSourceType } from "@workspace/db";
 
 const SHOPPING_DOMAINS = [
@@ -138,6 +139,33 @@ function isBlockedIPv6(bare: string): boolean {
 }
 
 /**
+ * Resolve `hostname` via DNS and verify the resulting address is not in a
+ * blocked range. Throws if resolution fails or if the address is blocked.
+ * This closes the DNS-rebinding / domain-to-private-IP SSRF bypass that
+ * string-only hostname checks cannot prevent.
+ */
+async function assertResolvedAddressSafe(hostname: string): Promise<void> {
+  let address: string;
+  let family: number;
+  try {
+    ({ address, family } = await dns.lookup(hostname, { verbatim: false }));
+  } catch {
+    throw new Error(`SSRF guard: DNS resolution failed for "${hostname}"`);
+  }
+
+  const blocked =
+    family === 6
+      ? isBlockedIPv6(address)
+      : isBlockedDecimalIPv4Parts(address.split("."));
+
+  if (blocked) {
+    throw new Error(
+      `SSRF guard: "${hostname}" resolved to blocked address "${address}"`,
+    );
+  }
+}
+
+/**
  * Returns true when `raw` is safe to fetch externally.
  * Blocks all private/loopback/link-local/ULA IP literals; requires http(s).
  */
@@ -203,8 +231,17 @@ async function safeFetch(url: string, options: RequestInit = {}): Promise<Respon
   let currentUrl = url;
 
   for (let hop = 0; hop <= MAX_REDIRECTS; hop++) {
+    // 1. Synchronous check: rejects IP literals, localhost, bad schemes
     if (!isSafeExternalUrl(currentUrl)) {
       throw new Error(`SSRF guard: blocked destination "${currentUrl}"`);
+    }
+
+    // 2. Async DNS check: resolves the hostname and rejects private/internal IPs
+    //    This prevents attacker-controlled domains from resolving to 127.x / RFC-1918.
+    const hostname = new URL(currentUrl).hostname;
+    if (!/^[\d.[\]:]+$/.test(hostname)) {
+      // Only needed for real hostnames (not IP literals already checked above)
+      await assertResolvedAddressSafe(hostname);
     }
 
     const resp = await fetch(currentUrl, { ...options, redirect: "manual" });

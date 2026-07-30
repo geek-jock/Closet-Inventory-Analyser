@@ -1,6 +1,7 @@
 import { Router, type IRouter } from "express";
 import { eq, and, sql } from "drizzle-orm";
 import { db, savedOutfitsTable, wardrobeItemsTable } from "@workspace/db";
+import { toPublicItem } from "../lib/wardrobePublic";
 import { requireAuth, getUserId } from "../lib/auth";
 import {
   SaveOutfitBody,
@@ -20,7 +21,10 @@ async function populateOutfitItems(userId: string, items: Array<{ wardrobeItemId
     .from(wardrobeItemsTable)
     .where(and(eq(wardrobeItemsTable.userId, userId), sql`${wardrobeItemsTable.id} = ANY(${itemIds}::int[])`));
   const itemMap = new Map(wardrobeItems.map((w) => [w.id, w]));
-  return items.map((i) => ({ ...i, wardrobeItem: itemMap.get(i.wardrobeItemId) }));
+  return items.map((i) => {
+    const w = itemMap.get(i.wardrobeItemId);
+    return { ...i, wardrobeItem: w ? toPublicItem(w) : undefined };
+  });
 }
 
 // GET /saved-outfits
