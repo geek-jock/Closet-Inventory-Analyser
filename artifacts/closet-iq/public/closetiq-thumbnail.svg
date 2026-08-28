@@ -25,32 +25,33 @@
   </text>
 
   <!-- AI link extraction flow -->
-  <g transform="translate(690 238) scale(.68)" stroke="#1A1918" stroke-width="3" stroke-linecap="round" stroke-linejoin="round">
+  <g transform="translate(710 174)" stroke="#1A1918" stroke-width="3" stroke-linecap="round" stroke-linejoin="round">
     <!-- source link -->
-    <rect x="-22" y="18" width="270" height="66" fill="#FFFFFF" stroke="#D4C5B9"/>
-    <circle cx="12" cy="51" r="15" fill="#E8E6E1" stroke="none"/>
-    <path d="M6 51h12M12 45v12" stroke="#7A7773" stroke-width="2"/>
-    <text x="42" y="58" fill="#7A7773" stroke="none" font-family="'DM Sans', Arial, sans-serif" font-size="17">pinterest.com / look</text>
-    <path d="M265 51H306" stroke="#B9B4AE"/>
-    <path d="M294 39l12 12-12 12" fill="none" stroke="#B9B4AE"/>
+    <rect x="0" y="0" width="430" height="58" fill="#FFFFFF" stroke="#D4C5B9"/>
+    <circle cx="30" cy="29" r="14" fill="#E8E6E1" stroke="none"/>
+    <path d="M24 29h12M30 23v12" stroke="#7A7773" stroke-width="2"/>
+    <text x="58" y="36" fill="#7A7773" stroke="none" font-family="'DM Sans', Arial, sans-serif" font-size="16">pinterest.com / look</text>
+    <path d="M215 74v31" stroke="#B9B4AE"/>
+    <path d="M203 93l12 12 12-12" fill="none" stroke="#B9B4AE"/>
 
     <!-- AI processor -->
-    <circle cx="366" cy="51" r="58" fill="#D4C5B9" stroke="#1A1918"/>
-    <path d="M366 23v8M366 71v8M338 51h8M386 51h8M346 31l6 6M380 65l6 6M386 31l-6 6M352 65l-6 6" stroke="#7A7773" stroke-width="2"/>
-    <path d="M366 38l4 9 10 4-10 4-4 10-4-10-10-4 10-4 4-9Z" fill="#FCFBF9" stroke="none"/>
-    <text x="326" y="135" fill="#1A1918" stroke="none" font-family="'DM Sans', Arial, sans-serif" font-size="13" letter-spacing="2.5">AI EXTRACT</text>
+    <circle cx="215" cy="150" r="45" fill="#D4C5B9" stroke="#1A1918"/>
+    <path d="M215 119v7M215 174v7M184 150h7M239 150h7M193 128l5 5M232 167l5 5M237 128l-5 5M198 167l-5 5" stroke="#7A7773" stroke-width="2"/>
+    <path d="M215 133l4 8 9 4-9 4-4 9-4-9-9-4 9-4 4-8Z" fill="#FCFBF9" stroke="none"/>
+    <text x="161" y="215" fill="#1A1918" stroke="none" font-family="'DM Sans', Arial, sans-serif" font-size="12" letter-spacing="2.2">AI EXTRACT</text>
 
     <!-- structured outputs -->
-    <path d="M424 51h36M448 39l12 12-12 12" fill="none" stroke="#B9B4AE"/>
-    <rect x="476" y="-4" width="142" height="42" fill="#FFFFFF" stroke="#D4C5B9"/>
-    <rect x="476" y="51" width="142" height="42" fill="#FFFFFF" stroke="#D4C5B9"/>
-    <rect x="476" y="106" width="142" height="42" fill="#FFFFFF" stroke="#D4C5B9"/>
-    <circle cx="499" cy="17" r="8" fill="#D4C5B9" stroke="none"/>
-    <circle cx="499" cy="72" r="8" fill="#E8E6E1" stroke="none"/>
-    <circle cx="499" cy="127" r="8" fill="#D4C5B9" stroke="none"/>
-    <text x="520" y="23" fill="#1A1918" stroke="none" font-family="'DM Sans', Arial, sans-serif" font-size="14">pieces</text>
-    <text x="520" y="78" fill="#1A1918" stroke="none" font-family="'DM Sans', Arial, sans-serif" font-size="14">colours</text>
-    <text x="520" y="133" fill="#1A1918" stroke="none" font-family="'DM Sans', Arial, sans-serif" font-size="14">occasion</text>
+    <path d="M215 234v30" stroke="#B9B4AE"/>
+    <path d="M203 252l12 12 12-12" fill="none" stroke="#B9B4AE"/>
+    <rect x="0" y="282" width="130" height="50" fill="#FFFFFF" stroke="#D4C5B9"/>
+    <rect x="150" y="282" width="130" height="50" fill="#FFFFFF" stroke="#D4C5B9"/>
+    <rect x="300" y="282" width="130" height="50" fill="#FFFFFF" stroke="#D4C5B9"/>
+    <circle cx="23" cy="307" r="7" fill="#D4C5B9" stroke="none"/>
+    <circle cx="173" cy="307" r="7" fill="#E8E6E1" stroke="none"/>
+    <circle cx="323" cy="307" r="7" fill="#D4C5B9" stroke="none"/>
+    <text x="40" y="312" fill="#1A1918" stroke="none" font-family="'DM Sans', Arial, sans-serif" font-size="13">pieces</text>
+    <text x="190" y="312" fill="#1A1918" stroke="none" font-family="'DM Sans', Arial, sans-serif" font-size="13">colours</text>
+    <text x="340" y="312" fill="#1A1918" stroke="none" font-family="'DM Sans', Arial, sans-serif" font-size="13">occasion</text>
   </g>
 
   <!-- Small footer label -->
