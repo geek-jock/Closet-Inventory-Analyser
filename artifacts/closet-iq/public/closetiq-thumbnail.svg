@@ -1,0 +1,47 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="630" viewBox="0 0 1200 630" fill="none">
+  <title>ClosetIQ — Your wardrobe, curated.</title>
+  <desc>A minimalist ClosetIQ thumbnail with an editorial wardrobe illustration.</desc>
+
+  <rect width="1200" height="630" fill="#FCFBF9"/>
+  <rect x="28" y="28" width="1144" height="574" stroke="#E6E4E0" stroke-width="2"/>
+
+  <!-- Soft editorial accent -->
+  <path d="M970 28H1172V230C1060 208 1001 144 970 28Z" fill="#E8E6E1"/>
+  <path d="M28 458C148 478 194 538 232 602H28V458Z" fill="#D4C5B9" opacity=".34"/>
+
+  <!-- ClosetIQ mark -->
+  <g transform="translate(86 84)" stroke="#1A1918" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M44 30C44 18 32 12 20 12S-4 18-4 30c0 12 12 18 24 18h24c12 0 24 6 24 18s-12 18-24 18" stroke-width="4"/>
+    <circle cx="20" cy="40" r="4" fill="#1A1918" stroke="none"/>
+  </g>
+  <text x="172" y="134" fill="#1A1918" font-family="Georgia, 'Playfair Display', serif" font-size="43" letter-spacing=".5">ClosetIQ</text>
+
+  <!-- Headline -->
+  <text x="86" y="270" fill="#1A1918" font-family="Georgia, 'Playfair Display', serif" font-size="76" letter-spacing="-2">Your wardrobe,</text>
+  <text x="86" y="348" fill="#7A7773" font-family="Georgia, 'Playfair Display', serif" font-size="76" font-style="italic" letter-spacing="-2">curated.</text>
+
+  <text x="90" y="414" fill="#7A7773" font-family="'DM Sans', Arial, sans-serif" font-size="19" letter-spacing=".2">
+    A personal AI stylist for what you already own.
+  </text>
+
+  <!-- Minimal clothing-rack illustration -->
+  <g transform="translate(790 250)" stroke="#1A1918" stroke-width="3" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M-58 236H286" stroke="#D4C5B9" stroke-width="7"/>
+    <path d="M-22 236V-18M250 236V-18" stroke="#B9B4AE"/>
+    <path d="M-38 -18H266" stroke="#B9B4AE"/>
+    <path d="M94 -18C94 -40 115 -55 136 -55C157 -55 178 -40 178 -18" stroke="#1A1918"/>
+    <!-- left garment -->
+    <path d="M18 37L-24 70 8 104 38 81 50 220H144L156 81 186 104 218 70 176 37 143 22 102 62 61 22 18 37Z" fill="#D4C5B9"/>
+    <path d="M61 22C68 44 82 56 102 62C122 56 136 44 143 22" fill="#FCFBF9"/>
+    <path d="M50 220H144" stroke="#A79B91"/>
+    <!-- right garment -->
+    <path d="M196 26C196 12 208 4 220 4S244 12 244 26" />
+    <path d="M220 26L188 54 202 82 220 69 238 82 252 54 220 26Z" fill="#E8E6E1"/>
+    <path d="M202 82L197 220H243L238 82" fill="#E8E6E1"/>
+    <path d="M197 220H243" stroke="#B9B4AE"/>
+  </g>
+
+  <!-- Small footer label -->
+  <text x="86" y="554" fill="#1A1918" font-family="'DM Sans', Arial, sans-serif" font-size="14" letter-spacing="3">STYLE, SIMPLIFIED</text>
+  <path d="M86 572H272" stroke="#D4C5B9" stroke-width="3"/>
+</svg>

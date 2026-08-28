@@ -1,0 +1,9 @@
+uploads = []
+generated = []
+
+[[outputs]]
+id = "qerQvoS_KBJ6Gnj_gw5NY"
+uri = "file://artifacts/closet-iq/public/closetiq-thumbnail.svg"
+type = "image"
+title = "ClosetIQ minimalist thumbnail"
+description = "A crisp 1200×630 SVG thumbnail using ClosetIQ's warm cream, charcoal, taupe, and editorial wardrobe visual language."
