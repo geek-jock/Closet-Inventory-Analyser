@@ -24,21 +24,33 @@
     A personal AI stylist for what you already own.
   </text>
 
-  <!-- Minimal clothing-rack illustration -->
-  <g transform="translate(790 250)" stroke="#1A1918" stroke-width="3" stroke-linecap="round" stroke-linejoin="round">
-    <path d="M-58 236H286" stroke="#D4C5B9" stroke-width="7"/>
-    <path d="M-22 236V-18M250 236V-18" stroke="#B9B4AE"/>
-    <path d="M-38 -18H266" stroke="#B9B4AE"/>
-    <path d="M94 -18C94 -40 115 -55 136 -55C157 -55 178 -40 178 -18" stroke="#1A1918"/>
-    <!-- left garment -->
-    <path d="M18 37L-24 70 8 104 38 81 50 220H144L156 81 186 104 218 70 176 37 143 22 102 62 61 22 18 37Z" fill="#D4C5B9"/>
-    <path d="M61 22C68 44 82 56 102 62C122 56 136 44 143 22" fill="#FCFBF9"/>
-    <path d="M50 220H144" stroke="#A79B91"/>
-    <!-- right garment -->
-    <path d="M196 26C196 12 208 4 220 4S244 12 244 26" />
-    <path d="M220 26L188 54 202 82 220 69 238 82 252 54 220 26Z" fill="#E8E6E1"/>
-    <path d="M202 82L197 220H243L238 82" fill="#E8E6E1"/>
-    <path d="M197 220H243" stroke="#B9B4AE"/>
+  <!-- AI link extraction flow -->
+  <g transform="translate(690 238) scale(.68)" stroke="#1A1918" stroke-width="3" stroke-linecap="round" stroke-linejoin="round">
+    <!-- source link -->
+    <rect x="-22" y="18" width="270" height="66" fill="#FFFFFF" stroke="#D4C5B9"/>
+    <circle cx="12" cy="51" r="15" fill="#E8E6E1" stroke="none"/>
+    <path d="M6 51h12M12 45v12" stroke="#7A7773" stroke-width="2"/>
+    <text x="42" y="58" fill="#7A7773" stroke="none" font-family="'DM Sans', Arial, sans-serif" font-size="17">pinterest.com / look</text>
+    <path d="M265 51H306" stroke="#B9B4AE"/>
+    <path d="M294 39l12 12-12 12" fill="none" stroke="#B9B4AE"/>
+
+    <!-- AI processor -->
+    <circle cx="366" cy="51" r="58" fill="#D4C5B9" stroke="#1A1918"/>
+    <path d="M366 23v8M366 71v8M338 51h8M386 51h8M346 31l6 6M380 65l6 6M386 31l-6 6M352 65l-6 6" stroke="#7A7773" stroke-width="2"/>
+    <path d="M366 38l4 9 10 4-10 4-4 10-4-10-10-4 10-4 4-9Z" fill="#FCFBF9" stroke="none"/>
+    <text x="326" y="135" fill="#1A1918" stroke="none" font-family="'DM Sans', Arial, sans-serif" font-size="13" letter-spacing="2.5">AI EXTRACT</text>
+
+    <!-- structured outputs -->
+    <path d="M424 51h36M448 39l12 12-12 12" fill="none" stroke="#B9B4AE"/>
+    <rect x="476" y="-4" width="142" height="42" fill="#FFFFFF" stroke="#D4C5B9"/>
+    <rect x="476" y="51" width="142" height="42" fill="#FFFFFF" stroke="#D4C5B9"/>
+    <rect x="476" y="106" width="142" height="42" fill="#FFFFFF" stroke="#D4C5B9"/>
+    <circle cx="499" cy="17" r="8" fill="#D4C5B9" stroke="none"/>
+    <circle cx="499" cy="72" r="8" fill="#E8E6E1" stroke="none"/>
+    <circle cx="499" cy="127" r="8" fill="#D4C5B9" stroke="none"/>
+    <text x="520" y="23" fill="#1A1918" stroke="none" font-family="'DM Sans', Arial, sans-serif" font-size="14">pieces</text>
+    <text x="520" y="78" fill="#1A1918" stroke="none" font-family="'DM Sans', Arial, sans-serif" font-size="14">colours</text>
+    <text x="520" y="133" fill="#1A1918" stroke="none" font-family="'DM Sans', Arial, sans-serif" font-size="14">occasion</text>
   </g>
 
   <!-- Small footer label -->
