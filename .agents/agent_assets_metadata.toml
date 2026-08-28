@@ -7,3 +7,10 @@ uri = "file://artifacts/closet-iq/public/closetiq-thumbnail.svg"
 type = "image"
 title = "ClosetIQ vertical AI extraction thumbnail"
 description = "Landscape 1200×630 thumbnail with a vertical link → AI extract → pieces, colours, and occasion flow."
+
+[[outputs]]
+id = "RJAHnln1zIDpctLfnBxG3"
+uri = "file://artifacts/closet-iq/public/closetiq-thumbnail.png"
+type = "image"
+title = "ClosetIQ PNG thumbnail"
+description = "Final 1200×630 PNG export of the approved ClosetIQ landscape thumbnail with the vertical AI extraction flow."
